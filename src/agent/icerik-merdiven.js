@@ -496,6 +496,28 @@ function altAgacSayilari(dizin, onek) {
   return say;
 }
 
+/**
+ * Bir kapağın GERÇEK arşiv asset klasörünü menü kaydının `xmlSource` alanından çözer —
+ * `assets/<ID>/` VARSAYIMI HER KİTAPTA DOĞRU DEĞİL (2026-09-27, webz-v2 `dusus-denetimi.js`de
+ * bulundu: bazı kitaplarda arşiv klasörü ID DEĞİL, kitap-adı slug'ı — `English-Up-5-Workbook`
+ * gibi — ile adlandırılmış; menünün kendi `<cover ... xmlSource="assets/<gerçek-klasör>/data/
+ * BookContent.xml">` alanı doğru yolu zaten taşıyor). `xmlSource` okunamazsa/yoksa eski
+ * varsayıma (`assets/<id>/`) düşülür (geriye dönük güvenli). SAF. `webz-v2/kaynak.js` (A2/eşlik
+ * kıyası) ve `webz-v2/dusus-denetimi.js` (İmpark düşüş denetimi) TEK KAYNAKTAN kullanır.
+ * @param {string} etiket `<cover ...>` ham etiket metni (`ig.kapaklar()`'ın döndürdüğü)
+ * @param {string} kok örn. `book2/`
+ * @param {string} id
+ * @returns {string} örn. `book2/assets/English-Up-5-Workbook/`
+ */
+function gercekAssetOneki(etiket, kok, id) {
+  const m = /\bxmlSource="([^"]*)"/.exec(String(etiket || ''));
+  if (m) {
+    const yol = m[1].replace(/\/?data\/BookContent\.xml$/i, '').replace(/\/+$/, '');
+    if (yol) return `${kok}${yol}/`;
+  }
+  return `${kok}assets/${id}/`;
+}
+
 // ─── S0 ─────────────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -794,6 +816,9 @@ module.exports = {
   // değişmedi): S1'in iç yardımcıları — içerik önbelleği + indirme + alt ağaç sayımı + zip düzen
   // denetimi — SET kaynağını çözerken YENİDEN YAZILMAYIP buradan ithal edilir (TEK KAYNAK).
   altAgacSayilari, icerikZipiGetir, varsayilanIndir, guncellemeZipDenetle,
+  // 27.09 ikinci tur — `gercekAssetOneki` `dusus-denetimi.js`den buraya TAŞINDI (tek kaynak,
+  // `kaynak.js` A2 kıyası da AYNI fonksiyonu kullanır — kopya değil).
+  gercekAssetOneki,
 };
 
 // CLI (salt okuma S0 kuru koşusu): node src/agent/icerik-merdiven.js s0 <build.zip>

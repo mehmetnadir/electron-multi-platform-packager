@@ -199,6 +199,23 @@ function arsivKur(setId, buildZip) {
   return kok;
 }
 
+// ─── Web-Z KV sahte kaydı (27.09 ikinci tur — set tanımının TEK kaynağı) ────────────────────────
+// `cozSetKaynaklari` artık alt kitap listesini ARŞİVDEN DEĞİL KV'den okur — her test kendi sahte
+// `kvTekGetir`ını verir (ağa/wrangler'a HİÇ gidilmez). `sc` doğrudan verildiği için `panelIdIleBul`
+// (liste+bulk get) hiçbir testte tetiklenmez; o yol `webz-kv.test.js`de ayrıca test edilir.
+
+/** `idler` sırasıyla book1, book2, … olarak bir KV `books` haritasına döner. */
+function kvKaydiKur(idler, ekstra = {}) {
+  const books = {};
+  idler.forEach((id, i) => { books[`book${i + 1}`] = { assetId: String(id), title: `kitap-${id}` }; });
+  return { type: 'webz-set', books, ...ekstra };
+}
+
+/** Sabit bir KV kaydı döndüren sahte `kvTekGetir`. */
+function kvTekGetirSahte(kayit) {
+  return async () => JSON.stringify(kayit);
+}
+
 // ─── A1 GEÇTİ senaryosu ──────────────────────────────────────────────────────────────────────
 
 test('A1: alt ağaç düşmedi, sayfa=thumbs, kapak eşit → GEÇTİ', async () => {
@@ -219,6 +236,7 @@ test('A1: alt ağaç düşmedi, sayfa=thumbs, kapak eşit → GEÇTİ', async ()
 
   const sonuc = await K.cozSetKaynaklari('90001-set', {
     arsivKok, getir, indir, onbellek: tmp('onbellek'), log: () => {},
+    sc: 'sc90001', kvTekGetir: kvTekGetirSahte(kvKaydiKur([id])),
   });
 
   assert.equal(sonuc.kitaplar.length, 1);
@@ -248,7 +266,9 @@ test('A1: alt ağaç düşüşü (htmletk/audio kaybı) → KALDI', async () => 
   }) });
   const indir = async (url, hedef) => { fs.mkdirSync(path.dirname(hedef), { recursive: true }); fs.copyFileSync(yeniZip, hedef); };
 
-  const sonuc = await K.cozSetKaynaklari('90002-set', { arsivKok, getir, indir, onbellek: tmp('onbellek') });
+  const sonuc = await K.cozSetKaynaklari('90002-set', {
+    arsivKok, getir, indir, onbellek: tmp('onbellek'), sc: 'sc90002', kvTekGetir: kvTekGetirSahte(kvKaydiKur([id])),
+  });
   const [k] = sonuc.kitaplar;
   assert.equal(k.gecti, false);
   assert.ok(k.nedenler.some((n) => /alt ağaç düşüşü: htmletk/.test(n)), k.nedenler.join(' | '));
@@ -268,7 +288,9 @@ test('A1: sayfa ≠ thumbs → KALDI', async () => {
   }) });
   const indir = async (url, hedef) => { fs.mkdirSync(path.dirname(hedef), { recursive: true }); fs.copyFileSync(yeniZip, hedef); };
 
-  const sonuc = await K.cozSetKaynaklari('90003-set', { arsivKok, getir, indir, onbellek: tmp('onbellek') });
+  const sonuc = await K.cozSetKaynaklari('90003-set', {
+    arsivKok, getir, indir, onbellek: tmp('onbellek'), sc: 'sc90003', kvTekGetir: kvTekGetirSahte(kvKaydiKur([id])),
+  });
   const [k] = sonuc.kitaplar;
   assert.equal(k.gecti, false);
   assert.ok(k.nedenler.some((n) => /sayfa\(2\) ≠ thumbs\(3\)/.test(n)), k.nedenler.join(' | '));
@@ -284,7 +306,9 @@ test('A1: kapak thumbs/1.jpg farklı (kimlik tutmuyor) → KALDI', async () => {
   }) });
   const indir = async (url, hedef) => { fs.mkdirSync(path.dirname(hedef), { recursive: true }); fs.copyFileSync(yeniZip, hedef); };
 
-  const sonuc = await K.cozSetKaynaklari('90004-set', { arsivKok, getir, indir, onbellek: tmp('onbellek') });
+  const sonuc = await K.cozSetKaynaklari('90004-set', {
+    arsivKok, getir, indir, onbellek: tmp('onbellek'), sc: 'sc90004', kvTekGetir: kvTekGetirSahte(kvKaydiKur([id])),
+  });
   const [k] = sonuc.kitaplar;
   assert.equal(k.gecti, false);
   assert.ok(k.nedenler.some((n) => /^kimlik:/.test(n)), k.nedenler.join(' | '));
@@ -302,7 +326,9 @@ test('A1: show.xml referansı sayfa aralığını aşıyor → KALDI', async () 
   }) });
   const indir = async (url, hedef) => { fs.mkdirSync(path.dirname(hedef), { recursive: true }); fs.copyFileSync(yeniZip, hedef); };
 
-  const sonuc = await K.cozSetKaynaklari('90005-set', { arsivKok, getir, indir, onbellek: tmp('onbellek') });
+  const sonuc = await K.cozSetKaynaklari('90005-set', {
+    arsivKok, getir, indir, onbellek: tmp('onbellek'), sc: 'sc90005', kvTekGetir: kvTekGetirSahte(kvKaydiKur([id])),
+  });
   const [k] = sonuc.kitaplar;
   assert.equal(k.gecti, false);
   assert.ok(k.nedenler.some((n) => /show\.xml azami sayfa 99/.test(n)), k.nedenler.join(' | '));
@@ -321,7 +347,9 @@ test('kuru koşu: indirmez, Vs + URL + HEAD boyutu döner', async () => {
   const indir = async () => { indirCagrildi = true; };
   const headGetir = async (url) => ({ boyut: 123456789, status: 200 });
 
-  const sonuc = await K.cozSetKaynaklari('90006-set', { arsivKok, getir, indir, headGetir, kuru: true });
+  const sonuc = await K.cozSetKaynaklari('90006-set', {
+    arsivKok, getir, indir, headGetir, kuru: true, sc: 'sc90006', kvTekGetir: kvTekGetirSahte(kvKaydiKur([id])),
+  });
   const [k] = sonuc.kitaplar;
   assert.equal(indirCagrildi, false, 'kuru koşuda indirme YAPILMAZ');
   assert.equal(k.kuru, true);
@@ -348,7 +376,9 @@ test('içerik önbellekte varsa yeniden indirilmez (icerikZipiGetir cache-hit)',
   }) });
   const indir = async () => { indirCagrildi = true; };
 
-  const sonuc = await K.cozSetKaynaklari('90007-set', { arsivKok, getir, indir, onbellek });
+  const sonuc = await K.cozSetKaynaklari('90007-set', {
+    arsivKok, getir, indir, onbellek, sc: 'sc90007', kvTekGetir: kvTekGetirSahte(kvKaydiKur([id])),
+  });
   assert.equal(indirCagrildi, false, 'önbellekte geçerli zip varken indirme çağrılmaz');
   assert.equal(sonuc.kitaplar[0].gecti, true);
 });
@@ -360,18 +390,111 @@ test('İmpark 404 → OLCULEMEDI, kitap GEÇTİ sayılmaz ama iş çökmez', asy
   const buildZip = setBuildZipKur(id, 1);
   const arsivKok = arsivKur('90008-set', buildZip);
   const getir = async () => ({ status: 404, govde: 'yok' });
-  const sonuc = await K.cozSetKaynaklari('90008-set', { arsivKok, getir, indir: async () => {} });
+  const sonuc = await K.cozSetKaynaklari('90008-set', {
+    arsivKok, getir, indir: async () => {}, sc: 'sc90008', kvTekGetir: kvTekGetirSahte(kvKaydiKur([id])),
+  });
   const [k] = sonuc.kitaplar;
   assert.equal(k.gecti, false);
   assert.equal(sonuc.gectiTumu, false);
   assert.equal(sonuc.setSurum, null, 'vs bilinmeyen kitap varken setSürüm hesaplanmaz');
 });
 
-test('SET id kaynak arşivinde kayıtlı değilse anlaşılır hata fırlatır', async () => {
+// ─── KV — set tanımının TEK kaynağı (2026-09-27 ikinci tur) ─────────────────────────────────────
+
+test('--sc verilen ama KV\'de o sc yoksa anlaşılır hata fırlatır (arşiv artık aranmaz)', async () => {
   await assert.rejects(
-    () => K.cozSetKaynaklari('yok-boyle-bir-set', { arsivKok: tmp('bos-arsiv'), getir: async () => ({}) }),
-    /kaynak arşivi kaydı yok/,
+    () => K.cozSetKaynaklari(undefined, { sc: 'yok-boyle-bir-sc', kvTekGetir: async () => null }),
+    /Web-Z KV'de page:yok-boyle-bir-sc yok/,
   );
+});
+
+test('--set (panelId) KV\'de hiçbir kayıtla eşleşmezse anlaşılır hata fırlatır', async () => {
+  const listele = async () => ['page:baska-sc'];
+  const topluGetir = async () => ({ 'page:baska-sc': JSON.stringify(kvKaydiKur([1, 2], { bookId: '99999999' })) });
+  await assert.rejects(
+    () => K.cozSetKaynaklari('45540', { kvListele: listele, kvTopluGetir: topluGetir }),
+    /bookId=45540 eşleşen bir set/,
+  );
+});
+
+test('--set (panelId) KV\'deki üst-düzey bookId alanıyla sc\'ye çözülür (panelIdIleBul gerçekten çağrılır)', async () => {
+  const id = 90009;
+  const buildZip = setBuildZipKur(id, 1);
+  const arsivKok = arsivKur('90009-set', buildZip);
+  const listele = async () => ['page:baska-sc', 'page:sc90009'];
+  const topluGetir = async () => ({
+    'page:baska-sc': JSON.stringify(kvKaydiKur([1, 2], { bookId: '11111' })),
+    'page:sc90009': JSON.stringify(kvKaydiKur([id], { bookId: '90009-set' })),
+  });
+  const getir = async () => ({ status: 200, govde: JSON.stringify({
+    Success: true, Data: `https://example.invalid/Uploads/ZKitapZipH/${id}-1.zip`, Vs: 1,
+  }) });
+  const yeniZip = zkitapZipKur(id, { thumbsAdet: 3, sayfaAdet: 3, thumbKapakIcerik: `thumb-${id}-1-eski` });
+  const indir = async (url, hedef) => { fs.mkdirSync(path.dirname(hedef), { recursive: true }); fs.copyFileSync(yeniZip, hedef); };
+
+  const sonuc = await K.cozSetKaynaklari('90009-set', {
+    arsivKok, getir, indir, onbellek: tmp('onbellek'), kvListele: listele, kvTopluGetir: topluGetir,
+  });
+  assert.equal(sonuc.sc, 'sc90009');
+  assert.equal(sonuc.set_id, '90009-set');
+  assert.equal(sonuc.kitaplar[0].gecti, true);
+});
+
+test('arşiv HİÇ yoksa (KV-yalnız set) yine de çalışır — A2 atlanır, VARSAYILAN_UC_SABLONU ile İmpark sorgulanır', async () => {
+  const id = 90010;
+  const bosArsiv = tmp('bos-arsiv-90010'); // '90010-set' klasörü HİÇ yok
+  let soruUrl = null;
+  const getir = async (url) => {
+    soruUrl = url;
+    return { status: 200, govde: JSON.stringify({
+      Success: true, Data: `https://example.invalid/Uploads/ZKitapZipH/${id}-1.zip`, Vs: 1,
+    }) };
+  };
+  const yeniZip = zkitapZipKur(id, { thumbsAdet: 2, sayfaAdet: 2 });
+  const indir = async (url, hedef) => { fs.mkdirSync(path.dirname(hedef), { recursive: true }); fs.copyFileSync(yeniZip, hedef); };
+
+  const sonuc = await K.cozSetKaynaklari('90010-set', {
+    arsivKok: bosArsiv, getir, indir, onbellek: tmp('onbellek'),
+    sc: 'sc90010', kvTekGetir: kvTekGetirSahte(kvKaydiKur([id])),
+  });
+  const [k] = sonuc.kitaplar;
+  assert.equal(k.gecti, true, JSON.stringify(k.nedenler));
+  assert.match(k.a2Atlandi, /A2\/eşlik kıyası atlandı/);
+  assert.match(soruUrl, /sorucoz\.tv/, 'arşiv yokken VARSAYILAN_UC_SABLONU kullanılmalı');
+});
+
+test('arşivde ID bulunursa KENDİ app.config.js şablonu VARSAYILANA TERCİH EDİLİR', async () => {
+  const id = 90011;
+  const kendiSablon = 'http://ozel-arsiv-sablonu.invalid/TestlerMobil/GetKitapGuncellemeBilgi'
+    + '?id={bookId}&setMi={isSet}&versiyon={version}';
+  const d = tmp('setbuild-ozel-sablon');
+  fs.mkdirSync(path.join(d, 'book1/classlibraries'), { recursive: true });
+  yaz(d, 'index.html', '<html>SET</html>');
+  yaz(d, 'book1/index.html', '<html>book1</html>');
+  yaz(d, 'book1/app.config.js', `var AppConfig={xml:{desktop:{updateBookEndPoint: "${kendiSablon}"}}};`);
+  yaz(d, 'book1/classlibraries/ImWin32.dll', menu([{ id, v: 1 }]));
+  yaz(d, `book1/assets/${id}/thumbs/1.jpg`, `thumb-${id}-1-eski`);
+  yaz(d, `book1/assets/${id}/pages/1.png`, `sayfa-${id}-1-eski`);
+  yaz(d, `book1/assets/${id}/data/BookContent.xml`, `<bc id="${id}"/>`);
+  const buildZip = zipla(d, path.join(tmp('setbuildzip-ozel'), 'build.zip'));
+  const arsivKok = arsivKur('90011-set', buildZip);
+
+  let soruUrl = null;
+  const getir = async (url) => {
+    soruUrl = url;
+    return { status: 200, govde: JSON.stringify({
+      Success: true, Data: `https://example.invalid/Uploads/ZKitapZipH/${id}-1.zip`, Vs: 1,
+    }) };
+  };
+  const yeniZip = zkitapZipKur(id, { thumbsAdet: 1, sayfaAdet: 1, thumbKapakIcerik: `thumb-${id}-1-eski` });
+  const indir = async (url, hedef) => { fs.mkdirSync(path.dirname(hedef), { recursive: true }); fs.copyFileSync(yeniZip, hedef); };
+
+  const sonuc = await K.cozSetKaynaklari('90011-set', {
+    arsivKok, getir, indir, onbellek: tmp('onbellek'), sc: 'sc90011', kvTekGetir: kvTekGetirSahte(kvKaydiKur([id])),
+  });
+  assert.match(soruUrl, /ozel-arsiv-sablonu\.invalid/, 'arşivin KENDİ şablonu kullanılmalı, varsayılan DEĞİL');
+  assert.equal(sonuc.kitaplar[0].gecti, true);
+  assert.equal(sonuc.kitaplar[0].a2Atlandi, null, 'arşivde ID bulundu — A2 atlanmaz');
 });
 
 // ─── kitapIdler (SET içinde tek/birkaç kitaba daraltma — derle adımının kısıtlı koşusu için) ────
@@ -405,6 +528,7 @@ test('kitapIdler: yalnız belirtilen kitap işlenir, diğeri atlanır (kısmi ko
 
   const sonuc = await K.cozSetKaynaklari('90101-set', {
     arsivKok, getir, indir, onbellek: tmp('onbellek'), kitapIdler: ['90101'],
+    sc: 'sc90101', kvTekGetir: kvTekGetirSahte(kvKaydiKur([90101, 90102])),
   });
   assert.equal(sonuc.kismi, true);
   assert.equal(sonuc.kitaplar.length, 1, 'yalnız 90101 işlendi, 90102 atlandı');
@@ -417,6 +541,7 @@ test('kitapIdler: SET içinde eşleşen ID yoksa anlaşılır hata fırlatır', 
   await assert.rejects(
     () => K.cozSetKaynaklari('90103-set', {
       arsivKok, getir: async () => ({ status: 200, govde: '{}' }), kitapIdler: ['99999'],
+      sc: 'sc90103', kvTekGetir: kvTekGetirSahte(kvKaydiKur([90103, 90104])),
     }),
     /belirtilen kitap ID'leri bulunamadı/,
   );

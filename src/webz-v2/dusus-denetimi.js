@@ -59,27 +59,9 @@ function webDijitapUrl(zkitapUrl, id, goreliYol) {
   return `${u.origin}/Uploads/WebDijitapDosyalar/${id}/${goreliYol}`;
 }
 
-/**
- * Bir kapağın GERÇEK arşiv asset klasörünü menü kaydının `xmlSource` alanından çözer —
- * `assets/<ID>/` VARSAYIMI HER KİTAPTA DOĞRU DEĞİL (2026-09-27, koordinatör bulgusu: 45695/3358,
- * 45695/3781, 11859/25377, 45538/6376 için arşiv klasörü ID DEĞİL, kitap adı slug'ı —
- * `English-Up-5-Workbook` gibi — ile adlandırılmış; menüdeki `<cover ... xmlSource="assets/
- * <gerçek-klasör>/data/BookContent.xml">` alanı DOĞRU yolu zaten taşıyor, kimlik kaybı YOK,
- * yalnız bu betiğin `assets/<id>/` varsayımı yanlıştı). `xmlSource` okunamazsa/yoksa eski
- * varsayıma (`assets/<id>/`) düşülür (geriye dönük güvenli). SAF.
- * @param {string} etiket `<cover ...>` ham etiket metni (`ig.kapaklar()`'ın döndürdüğü)
- * @param {string} kitapKok örn. `book2/`
- * @param {string} id
- * @returns {string} örn. `book2/assets/English-Up-5-Workbook/`
- */
-function gercekAssetOneki(etiket, kitapKok, id) {
-  const m = /\bxmlSource="([^"]*)"/.exec(String(etiket || ''));
-  if (m) {
-    const yol = m[1].replace(/\/?data\/BookContent\.xml$/i, '').replace(/\/+$/, '');
-    if (yol) return `${kitapKok}${yol}/`;
-  }
-  return `${kitapKok}assets/${id}/`;
-}
+// `gercekAssetOneki` 27.09 ikinci turda `icerik-merdiven.js`ye TAŞINDI (tek kaynak — `kaynak.js`
+// A2 kıyası da AYNI fonksiyonu kullanır). Burada re-export edilir, mevcut testler DEĞİŞMEDEN geçer.
+const { gercekAssetOneki } = merdiven;
 
 /** Gerçek ağ: origin örnek dosyasına HEAD. */
 async function varsayilanOriginHead(url) {
