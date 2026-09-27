@@ -790,6 +790,10 @@ module.exports = {
   menuKonumlari, ucSablonu, teklifUrl, teklifYorumla, imparkKimligiMi, kimlikKarari, ornekAdlari,
   yazmaIzinliMi, kokKorumaIhlalleri, zipDizini, zipGirdiOku, satirMetni, varsayilanGetir,
   icerikOnbellekKoku, kanitKoku,
+  // 27.09 webz-v2 kaynak modülü (src/webz-v2/kaynak.js) İÇİN eklendi (salt ekleme, davranış
+  // değişmedi): S1'in iç yardımcıları — içerik önbelleği + indirme + alt ağaç sayımı + zip düzen
+  // denetimi — SET kaynağını çözerken YENİDEN YAZILMAYIP buradan ithal edilir (TEK KAYNAK).
+  altAgacSayilari, icerikZipiGetir, varsayilanIndir, guncellemeZipDenetle,
 };
 
 // CLI (salt okuma S0 kuru koşusu): node src/agent/icerik-merdiven.js s0 <build.zip>

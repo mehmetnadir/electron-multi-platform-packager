@@ -13,6 +13,7 @@
     "build": "electron-builder",
     "dist": "electron-builder --publish=never",
     "agent": "node src/agent/runner.js",
+    "webz-v2": "node src/webz-v2/cli.js",
     "test:e2e": "node --test 'tests/e2e/*.test.js'",
     "agent:test": "node --test src/agent/runner-helpers.test.js",
     "test": "node --test --test-concurrency=4 'src/**/*.test.js' 'scripts/**/*.test.js' 'tools/**/*.test.js'",
