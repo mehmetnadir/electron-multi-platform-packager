@@ -41,7 +41,10 @@ const md5 = (b) => crypto.createHash('md5').update(b).digest('hex');
 
 /**
  * SET için en son GERÇEK (kuru olmayan) adım-1 manifestini okur (mtime'a göre en yenisi).
- * `kuru-*.json` dosyaları (md5/sayfa/thumbs/A1 sonucu TAŞIMAZ) elenir. SAF DEĞİL (fs okur).
+ * Dosya ADI TEK BAŞINA GÜVENİLMEZ: `kuru` koşusu, tüm alt kitapların `vs`'si bilinirse
+ * setSürüm'ü hesaplar ve `kuru-` ÖNEKİ OLMAYAN bir ada yazar (`kaynak.js` `manifestYaz`) —
+ * bu yüzden her adayın İÇERİĞİ açılıp üst düzey `kuru` bayrağına bakılır (kuru koşuda A1 HİÇ
+ * ÇALIŞMADI; `gecti` yalnız "HEAD boyutu okunabildi" demektir, içerik DOĞRULANMADI). SAF DEĞİL.
  * @param {string|number} setId
  * @param {string} manifestKok
  * @returns {Promise<object>} adım-1 manifest içeriği
@@ -55,18 +58,20 @@ async function enSonGercekManifestiOku(setId, manifestKok) {
     throw new Error(`webz-v2 derle: SET ${setId} için adım-1 manifesti bulunamadı (${dizin}) — `
       + "önce 'kaynak' komutunu (kuru DEĞİL) çalıştır");
   }
-  const gercekler = adlar.filter((a) => a.endsWith('.json') && !a.startsWith('kuru-'));
-  if (!gercekler.length) {
-    throw new Error(`webz-v2 derle: SET ${setId} için GERÇEK (kuru olmayan) adım-1 manifesti yok `
-      + `(${dizin}) — yalnız --kuru koşusu var, A1 hiç çalışmamış`);
-  }
-  const damgali = await Promise.all(gercekler.map(async (ad) => {
+  const adaylar = adlar.filter((a) => a.endsWith('.json'));
+  const damgali = await Promise.all(adaylar.map(async (ad) => {
     const tam = path.join(dizin, ad);
     const st = await fsp.stat(tam);
     return { tam, mtime: st.mtimeMs };
   }));
   damgali.sort((a, b) => b.mtime - a.mtime);
-  return JSON.parse(await fsp.readFile(damgali[0].tam, 'utf8'));
+  for (const { tam } of damgali) {
+    let icerik;
+    try { icerik = JSON.parse(await fsp.readFile(tam, 'utf8')); } catch (e) { continue; } // bozuk JSON → atla
+    if (!icerik.kuru) return icerik; // ilk GERÇEK (kuru olmayan) manifest — en yenisi
+  }
+  throw new Error(`webz-v2 derle: SET ${setId} için GERÇEK (kuru olmayan) adım-1 manifesti yok `
+    + `(${dizin}) — yalnız --kuru koşusu var, A1 hiç çalışmamış`);
 }
 
 // ─── dosya manifesti (SAF — sayım/toplam) ───────────────────────────────────────────────────

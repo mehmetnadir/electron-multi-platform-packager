@@ -413,6 +413,10 @@ async function cozSetKaynaklari(setId, {
     kaynak: KAYNAK_ETIKETI,
     set,
     kitaplar,
+    // kuru:true AÇIKÇA taşınır — dosya ADI (setSürüm bilindiğinde kuru da olsa `kuru-` ÖNEKİ
+    // ALMAZ) tek başına ayırt edici DEĞİLDİR; derle.js bu alana bakar (kuru koşuda A1 HİÇ
+    // ÇALIŞMADI, `gecti` yalnız "HEAD boyutu okunabildi" anlamına gelir — içerik doğrulanmadı).
+    ...(kuru ? { kuru: true } : {}),
     gectiTumu: kitaplar.length > 0 && kitaplar.every((k) => k.gecti),
     ...(idSuzgeci ? { kismi: true } : {}),
   };

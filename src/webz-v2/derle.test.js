@@ -278,8 +278,27 @@ test('enSonGercekManifestiOku: hiç GERÇEK manifest yoksa (yalnız kuru) anlaş
   const setId = '77007-set';
   const dizin = path.join(manifestKok, setId);
   fs.mkdirSync(dizin, { recursive: true });
-  fs.writeFileSync(path.join(dizin, 'kuru-1000.json'), JSON.stringify({ setSurum: null }));
+  // kaynak.js'in ürettiği gerçek şekil: kuru koşuda Vs bilinirse setSürüm de hesaplanır ve dosya
+  // adı `kuru-` ÖNEKİ ALMAZ — ayırt edici İÇERİKTEKİ `kuru:true` bayrağıdır, ad DEĞİL.
+  fs.writeFileSync(path.join(dizin, 'a1b2c3d4e5f6.json'), JSON.stringify({ setSurum: 'a1b2c3d4e5f6', kuru: true }));
   await assert.rejects(() => D.enSonGercekManifestiOku(setId, manifestKok), /GERÇEK \(kuru olmayan\)/);
+});
+
+test('enSonGercekManifestiOku: kuru manifest DOSYA ADIYLA gerçekten ayrılamaz — İÇERİKTEKİ '
+  + "kuru bayrağına bakılır (setSürüm bilinen kuru koşu 'kuru-' öneki ALMAZ)", async () => {
+  const manifestKok = tmp('manifest');
+  const setId = '77008-set';
+  const dizin = path.join(manifestKok, setId);
+  fs.mkdirSync(dizin, { recursive: true });
+  // Daha YENİ ama KURU (setSürüm biliniyor diye normal ad almış) — okunmamalı.
+  fs.writeFileSync(path.join(dizin, 'yenikuru0001.json'), JSON.stringify({ setSurum: 'yenikuru0001', kuru: true, kitaplar: [] }));
+  // Daha ESKİ ama GERÇEK — bu döner.
+  const eskiYol = path.join(dizin, 'eskigercek01.json');
+  fs.writeFileSync(eskiYol, JSON.stringify({ setSurum: 'eskigercek01', kitaplar: [{ id: '1', gecti: true }] }));
+  fs.utimesSync(eskiYol, new Date(Date.now() - 60000), new Date(Date.now() - 60000));
+
+  const m = await D.enSonGercekManifestiOku(setId, manifestKok);
+  assert.equal(m.setSurum, 'eskigercek01', 'kuru olan (daha yeni) ATLANDI, gerçek (daha eski) döndü');
 });
 
 test('enSonGercekManifestiOku: SET dizini hiç yoksa anlaşılır hata verir', async () => {
