@@ -184,6 +184,48 @@ test('setiDenetle: düşüş yoksa origin\'e HİÇ HEAD atılmaz', async () => {
   assert.equal(headCagrildi, false);
 });
 
+test('setiDenetle: arşivde eşleşen ID yoksa (menü ID ile assets/<id>/ eşleşmiyor) '
+  + '"yerelBos" ile işaretlenir, İmpark düşüşü sanılmaz', async () => {
+  const menuId = 99999; // menüdeki kapak ID'si
+  const d = tmp('setbuild-yerelbos');
+  yaz(d, 'index.html', '<html>SET</html>');
+  yaz(d, 'book1/index.html', '<html>book1</html>');
+  yaz(d, 'book1/app.config.js', `var AppConfig={xml:{desktop:{updateBookEndPoint: "${UC_SABLONU}"}}};`);
+  yaz(d, 'book1/classlibraries/ImWin32.dll', menu([{ id: menuId, v: 3 }]));
+  // KASITLI: book1/assets/99999/ HİÇ YOK — başka bir ID altında içerik var (kimlik kayması taklidi).
+  yaz(d, 'book1/assets/11111/pages/1.png', 'baska-kitabin-sayfasi');
+  const buildZip = zipla(d, path.join(tmp('setbuildzip-yb'), 'build.zip'));
+  const kok = arsivKur('90203-set', buildZip);
+
+  const uzakBuf = uzakZipOlustur(menuId); // İmpark'ta normal içerik (pages/thumbs/data = 1'er)
+  const getir = async () => ({ status: 200, govde: JSON.stringify({
+    Success: true, Data: `https://example.invalid/Uploads/ZKitapZipH/${menuId}-3.zip`, Vs: 3,
+  }) });
+  const uzakGetir = sahteUzakSunucu(uzakBuf);
+  let headCagrildi = false;
+  const headGetir = async () => { headCagrildi = true; return { status: 200 }; };
+
+  const sonuc = await D.setiDenetle('90203-set', kok, { getir, uzakGetir, headGetir });
+  const [k] = sonuc.kitaplar;
+  assert.equal(k.yerelBos, true);
+  assert.deepEqual(k.yerelAlt, {});
+  assert.deepEqual(k.dususler, [], 'dususlariBul boş yerel için hiçbir şey üretmez — bilerek ayrı işaretlendi');
+  assert.equal(headCagrildi, false, 'bu anomali "düşüş" HEAD kontrolünü tetiklemez');
+});
+
+test('raporYaz: yerelBos anomalisi olan set "temiz" listesinden ÇIKARILIR, ayrı bölümde raporlanır', () => {
+  const rapor = D.raporYaz([{
+    setId: 'C', etiket: 'kayma-set', kitaplar: [{
+      kitap: 'book1', id: '99999', vs: 3, boyut: 500000,
+      yerelAlt: {}, uzakAlt: { pages: 1, thumbs: 1, data: 1 },
+      dususler: [], sayfaFarki: '0→1', ornek: null, yerelBos: true,
+    }],
+  }]);
+  assert.match(rapor, /ANOMALİ: arşivde eşleşen içerik yok/);
+  assert.match(rapor, /AÇIK ANOMALİ.*\n\n.*\n\n- SET C \(kayma-set\) book1 99999/s);
+  assert.doesNotMatch(rapor, /- C \(kayma-set\)/, '"temiz setler" listesinde GÖRÜNMEMELİ');
+});
+
 test('setiDenetle: kaynak.json yoksa/bozuksa anlaşılır hata ile döner, çökmez', async () => {
   const kok = tmp('bos-arsiv');
   fs.mkdirSync(path.join(kok, 'yok-set'), { recursive: true });

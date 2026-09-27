@@ -143,6 +143,12 @@ async function setiDenetle(setId, kok, {
       const dususler = dususlariBul(yerelAlt, uzakAlt);
       const sayfaFarki = (yerelAlt.pages || 0) !== (uzakAlt.pages || 0)
         ? `${yerelAlt.pages || 0}→${uzakAlt.pages || 0}` : null;
+      // Arşivde bu ID için HİÇBİR alt ağaç bulunamadıysa (`{}`), `dususlariBul` bunu KAÇIRIR
+      // (döngü `yerel`in kendi anahtarları üzerinden gider — boşsa hiç iterasyon yok). Bu, İmpark
+      // düşüşünden TAMAMEN AYRI bir anomali: menüdeki ID ile arşivdeki assets/<id>/ klasörü
+      // eşleşmiyor (kimlik kayması olabilir, memory `merdiven-kimlik-…`de bilinen bir desen).
+      // "Temiz set" sayılırsa yanlış güven verir — ayrı işaretlenir, düşüş listesine KARIŞTIRILMAZ.
+      const yerelBos = Object.keys(yerelAlt).length === 0;
 
       let ornek = null;
       if (dususler.length) {
@@ -158,7 +164,7 @@ async function setiDenetle(setId, kok, {
       }
 
       kitaplar.push({
-        kitap, id, vs: cozum.vs, url: cozum.url, boyut: uzakBoyut, yerelAlt, uzakAlt, dususler, sayfaFarki, ornek,
+        kitap, id, vs: cozum.vs, url: cozum.url, boyut: uzakBoyut, yerelAlt, uzakAlt, dususler, sayfaFarki, ornek, yerelBos,
       });
     }
   }
@@ -219,6 +225,7 @@ function raporYaz(sonuclar) {
 
   const temizSetler = [];
   const bildirilecek = [];
+  const yerelBosKitaplar = [];
 
   for (const s of sonuclar) {
     if (s.hata) {
@@ -238,13 +245,19 @@ function raporYaz(sonuclar) {
       setBoyut += Number(k.boyut) || 0;
       const impAlt = JSON.stringify(k.uzakAlt);
       const arsAlt = JSON.stringify(k.yerelAlt);
-      const dususMetni = k.dususler.length ? k.dususler.join(', ') : '—';
+      const dususVarMi = k.dususler.length > 0;
+      let dususMetni = dususVarMi ? k.dususler.join(', ') : '—';
+      if (k.yerelBos) dususMetni = 'ANOMALİ: arşivde eşleşen içerik yok (kimlik uyuşmazlığı olabilir)';
       const ornekMetni = k.ornek ? `${k.ornek.yol} → HTTP ${k.ornek.status}` : '—';
       satirlar.push(`| ${s.setId} | ${k.kitap} | ${k.id} | ${k.vs} | ${impAlt} | ${arsAlt} | `
         + `${k.sayfaFarki || '—'} | ${dususMetni} | ${ornekMetni} |`);
-      if (k.dususler.length) {
+      if (dususVarMi) {
         setTemiz = false;
         bildirilecek.push({ setId: s.setId, etiket: s.etiket, kitap: k.kitap, id: k.id, dususler: k.dususler, ornek: k.ornek });
+      }
+      if (k.yerelBos) {
+        setTemiz = false; // "temiz" listesinde yanlış güven vermesin — ayrı listede raporlanır
+        yerelBosKitaplar.push({ setId: s.setId, etiket: s.etiket, kitap: k.kitap, id: k.id });
       }
     }
     if (setTemiz && setKitapAdedi > 0) temizSetler.push({ setId: s.setId, etiket: s.etiket, kitapAdedi: setKitapAdedi, boyut: setBoyut });
@@ -274,6 +287,22 @@ function raporYaz(sonuclar) {
     for (const b of bildirilecek) {
       const ornekMetni = b.ornek ? ` — origin örneği ${b.ornek.yol} → HTTP ${b.ornek.status}` : '';
       satirlar.push(`- SET ${b.setId} (${b.etiket || '-'}) ${b.kitap} ${b.id}: ${b.dususler.join(', ')}${ornekMetni}`);
+    }
+  }
+
+  satirlar.push('');
+  satirlar.push('## AÇIK ANOMALİ — arşivde eşleşen içerik bulunamayan kitaplar');
+  satirlar.push('');
+  satirlar.push('Bunlar İmpark düşüşü DEĞİL: menüdeki ID ile arşivdeki `assets/<id>/` klasörü hiç '
+    + 'eşleşmedi (0 girdi) — kimlik uyuşmazlığı/kayması olabilir (bkz. memory '
+    + '`merdiven-kimlik-…` bilinen "kayma vakası" deseni). Ayrı incelenmeli; bu setler yukarıdaki '
+    + '"temiz" listeden bu yüzden ÇIKARILDI.');
+  satirlar.push('');
+  if (!yerelBosKitaplar.length) {
+    satirlar.push('Yok.');
+  } else {
+    for (const b of yerelBosKitaplar) {
+      satirlar.push(`- SET ${b.setId} (${b.etiket || '-'}) ${b.kitap} ${b.id}`);
     }
   }
 
