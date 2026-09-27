@@ -213,6 +213,74 @@ test('setiDenetle: arşivde eşleşen ID yoksa (menü ID ile assets/<id>/ eşle�
   assert.equal(headCagrildi, false, 'bu anomali "düşüş" HEAD kontrolünü tetiklemez');
 });
 
+// ─── gercekAssetOneki (SAF) — 27.09 ikinci tur: "assets/<id>/" varsayımı her kitapta doğru değil ──
+
+test('gercekAssetOneki: xmlSource kitap-adı slug\'ı ise GERÇEK klasörü döner (ID DEĞİL)', () => {
+  const etiket = '<cover guId="" ID="3358" etkID="3358" etkAdi="Classmate-A1-WorkBook" '
+    + 'source="assets/Classmate-A1-WorkBook/cover.png" URL="https://x.invalid/Uploads/ZKitapZipH/3358-3.zip" '
+    + 'version="3" xmlSource="assets/Classmate-A1-WorkBook/data/BookContent.xml"/>';
+  assert.equal(D.gercekAssetOneki(etiket, 'book2/', '3358'), 'book2/assets/Classmate-A1-WorkBook/');
+});
+
+test('gercekAssetOneki: xmlSource normal ID-klasörlü kitapta da doğru döner', () => {
+  const etiket = '<cover ID="1545" xmlSource="assets/1545/data/BookContent.xml"/>';
+  assert.equal(D.gercekAssetOneki(etiket, 'book1/', '1545'), 'book1/assets/1545/');
+});
+
+test('gercekAssetOneki: xmlSource yoksa eski varsayıma (assets/<id>/) düşer', () => {
+  const etiket = '<cover ID="42" source="assets/42/cover.png"/>';
+  assert.equal(D.gercekAssetOneki(etiket, 'book1/', '42'), 'book1/assets/42/');
+});
+
+// ─── setiDenetle: "slug klasör" gerçek vakası (45695/3358 tipi) — kayma DEĞİL, xmlSource çözer ──
+
+test('setiDenetle: arşiv klasörü kitap-adı slug\'ıysa (ID DEĞİL) xmlSource ile bulunur, '
+  + 'yerelBos YANLIŞ ALARM VERMEZ (27.09 gerçek vaka: 45695/3358, 11859/25377, 45538/6376)', async () => {
+  const id = 3358;
+  const slug = 'Classmate-A1-WorkBook';
+  const d = tmp('setbuild-slug');
+  yaz(d, 'index.html', '<html>SET</html>');
+  yaz(d, 'book1/index.html', '<html>book1</html>');
+  yaz(d, 'book1/app.config.js', `var AppConfig={xml:{desktop:{updateBookEndPoint: "${UC_SABLONU}"}}};`);
+  const cov = `<cover guId="" ID="${id}" etkID="${id}" etkAdi="${slug}" `
+    + `source="assets/${slug}/cover.png" corpID="60" actName="${slug}" `
+    + `URL="https://example.invalid/Uploads/ZKitapZipH/${id}-3.zip" version="3" `
+    + `xmlSource="assets/${slug}/data/BookContent.xml"/>`;
+  const menuXml = ig.menuKodla('<?xml version="1.0" encoding="UTF-8"?>\n<main activation="false" key="" '
+    + `version="1.0" type="1">\n<Group ID="0"><Tab ID="0">\n${cov}\n</Tab></Group>\n</main>`);
+  yaz(d, 'book1/classlibraries/ImWin32.dll', menuXml);
+  // Gerçek arşiv düzeni: klasör ID DEĞİL, kitap adı slug'ı (KASITLI — gerçek vakanın taklidi).
+  yaz(d, `book1/assets/${slug}/thumbs/1.jpg`, `thumb-${id}-1`);
+  yaz(d, `book1/assets/${slug}/pages/1.png`, `sayfa-${id}-1`);
+  yaz(d, `book1/assets/${slug}/htmletk/u1/a.html`, '<html>etkinlik</html>');
+  yaz(d, `book1/assets/${slug}/data/BookContent.xml`, `<bc id="${id}"/>`);
+  const buildZip = zipla(d, path.join(tmp('setbuildzip-slug'), 'build.zip'));
+  const kok = arsivKur('90204-set', buildZip);
+
+  // İmpark'ta güncel içerik htmletk'i de içeriyor (düşüş yok senaryosu — anomali testinin odağı
+  // yerelBos'un TETİKLENMEMESİ, düşüş mantığı ayrı testlerde zaten kapsanıyor).
+  const u = tmp('uzak-slug');
+  yaz(u, 'thumbs/1.jpg', `thumb-${id}-1`);
+  yaz(u, 'pages/1.png', `sayfa-${id}-1`);
+  yaz(u, 'htmletk/u1/a.html', '<html></html>');
+  yaz(u, 'data/BookContent.xml', `<bc id="${id}"/>`);
+  const uzakBuf = fs.readFileSync(zipla(u, path.join(tmp('uzakzip-slug'), `${id}.zip`)));
+
+  const getir = async () => ({ status: 200, govde: JSON.stringify({
+    Success: true, Data: `https://example.invalid/Uploads/ZKitapZipH/${id}-3.zip`, Vs: 3,
+  }) });
+  const uzakGetir = sahteUzakSunucu(uzakBuf);
+  let headCagrildi = false;
+  const headGetir = async () => { headCagrildi = true; return { status: 200 }; };
+
+  const sonuc = await D.setiDenetle('90204-set', kok, { getir, uzakGetir, headGetir });
+  const [k] = sonuc.kitaplar;
+  assert.equal(k.yerelBos, false, 'xmlSource ile gerçek slug klasörü bulunmalı — kayma DEĞİL');
+  assert.deepEqual(k.yerelAlt, { thumbs: 1, pages: 1, htmletk: 1, data: 1 });
+  assert.deepEqual(k.dususler, [], 'İmpark\'ta da htmletk var — düşüş yok');
+  assert.equal(headCagrildi, false);
+});
+
 test('raporYaz: yerelBos anomalisi olan set "temiz" listesinden ÇIKARILIR, ayrı bölümde raporlanır', () => {
   const rapor = D.raporYaz([{
     setId: 'C', etiket: 'kayma-set', kitaplar: [{

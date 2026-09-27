@@ -59,6 +59,28 @@ function webDijitapUrl(zkitapUrl, id, goreliYol) {
   return `${u.origin}/Uploads/WebDijitapDosyalar/${id}/${goreliYol}`;
 }
 
+/**
+ * Bir kapağın GERÇEK arşiv asset klasörünü menü kaydının `xmlSource` alanından çözer —
+ * `assets/<ID>/` VARSAYIMI HER KİTAPTA DOĞRU DEĞİL (2026-09-27, koordinatör bulgusu: 45695/3358,
+ * 45695/3781, 11859/25377, 45538/6376 için arşiv klasörü ID DEĞİL, kitap adı slug'ı —
+ * `English-Up-5-Workbook` gibi — ile adlandırılmış; menüdeki `<cover ... xmlSource="assets/
+ * <gerçek-klasör>/data/BookContent.xml">` alanı DOĞRU yolu zaten taşıyor, kimlik kaybı YOK,
+ * yalnız bu betiğin `assets/<id>/` varsayımı yanlıştı). `xmlSource` okunamazsa/yoksa eski
+ * varsayıma (`assets/<id>/`) düşülür (geriye dönük güvenli). SAF.
+ * @param {string} etiket `<cover ...>` ham etiket metni (`ig.kapaklar()`'ın döndürdüğü)
+ * @param {string} kitapKok örn. `book2/`
+ * @param {string} id
+ * @returns {string} örn. `book2/assets/English-Up-5-Workbook/`
+ */
+function gercekAssetOneki(etiket, kitapKok, id) {
+  const m = /\bxmlSource="([^"]*)"/.exec(String(etiket || ''));
+  if (m) {
+    const yol = m[1].replace(/\/?data\/BookContent\.xml$/i, '').replace(/\/+$/, '');
+    if (yol) return `${kitapKok}${yol}/`;
+  }
+  return `${kitapKok}assets/${id}/`;
+}
+
 /** Gerçek ağ: origin örnek dosyasına HEAD. */
 async function varsayilanOriginHead(url) {
   try {
@@ -137,7 +159,7 @@ async function setiDenetle(setId, kok, {
         continue;
       }
 
-      const yerelOnek = `${kitapKok}assets/${id}/`;
+      const yerelOnek = gercekAssetOneki(c.etiket, kitapKok, id);
       const yerelAlt = merdiven.altAgacSayilari(dizin, yerelOnek);
       const uzakAlt = merdiven.altAgacSayilari(uzakDizin, '');
       const dususler = dususlariBul(yerelAlt, uzakAlt);
@@ -145,9 +167,11 @@ async function setiDenetle(setId, kok, {
         ? `${yerelAlt.pages || 0}→${uzakAlt.pages || 0}` : null;
       // Arşivde bu ID için HİÇBİR alt ağaç bulunamadıysa (`{}`), `dususlariBul` bunu KAÇIRIR
       // (döngü `yerel`in kendi anahtarları üzerinden gider — boşsa hiç iterasyon yok). Bu, İmpark
-      // düşüşünden TAMAMEN AYRI bir anomali: menüdeki ID ile arşivdeki assets/<id>/ klasörü
-      // eşleşmiyor (kimlik kayması olabilir, memory `merdiven-kimlik-…`de bilinen bir desen).
-      // "Temiz set" sayılırsa yanlış güven verir — ayrı işaretlenir, düşüş listesine KARIŞTIRILMAZ.
+      // düşüşünden TAMAMEN AYRI bir anomali. NOT (27.09 ikinci tur): `yerelOnek` artık `xmlSource`
+      // ile çözülüyor — 4 bilinen "slug klasör" vakası (45695/3358,3781, 11859/25377, 45538/6376)
+      // bu düzeltmeyle GERÇEK klasörü buluyor ve `yerelBos` artık bunlar için TETİKLENMİYOR
+      // (doğrulandı: bkz. testler). Bu bayrak yalnız `xmlSource` ile de HİÇBİR şey bulunamayan
+      // (gerçekten kayıp) durumlar için backstop olarak kalır.
       const yerelBos = Object.keys(yerelAlt).length === 0;
 
       let ornek = null;
@@ -312,6 +336,7 @@ function raporYaz(sonuclar) {
 module.exports = {
   dususlariBul,
   webDijitapUrl,
+  gercekAssetOneki,
   varsayilanOriginHead,
   setiDenetle,
   tumSetleriDenetle,
