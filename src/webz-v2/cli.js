@@ -13,6 +13,7 @@ const { spawnSync } = require('child_process');
 
 const KOMUTLAR = Object.freeze({
   kaynak: path.join(__dirname, 'kaynak.js'),
+  derle: path.join(__dirname, 'derle.js'),
 });
 
 function calistir(argv) {

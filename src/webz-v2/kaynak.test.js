@@ -374,6 +374,54 @@ test('SET id kaynak arşivinde kayıtlı değilse anlaşılır hata fırlatır',
   );
 });
 
+// ─── kitapIdler (SET içinde tek/birkaç kitaba daraltma — derle adımının kısıtlı koşusu için) ────
+
+/** İki kitaplık SET build zip'i (book1=id1, book2=id2). */
+function setBuildZipKurIki(id1, v1, id2, v2) {
+  const d = tmp('setbuild2');
+  yaz(d, 'index.html', '<html>SET</html>');
+  for (const [kitap, id, v] of [['book1', id1, v1], ['book2', id2, v2]]) {
+    yaz(d, `${kitap}/index.html`, `<html>${kitap}</html>`);
+    yaz(d, `${kitap}/app.config.js`, `var AppConfig={xml:{desktop:{updateBookEndPoint: "${UC_SABLONU}"}}};`);
+    yaz(d, `${kitap}/classlibraries/ImWin32.dll`, menu([{ id, v }]));
+    yaz(d, `${kitap}/assets/${id}/thumbs/1.jpg`, `thumb-${id}-1-eski`);
+    yaz(d, `${kitap}/assets/${id}/pages/1.png`, `sayfa-${id}-1-eski`);
+    yaz(d, `${kitap}/assets/${id}/data/BookContent.xml`, `<bc id="${id}"/>`);
+  }
+  return zipla(d, path.join(tmp('setbuildzip2'), 'build.zip'));
+}
+
+test('kitapIdler: yalnız belirtilen kitap işlenir, diğeri atlanır (kısmi koşu)', async () => {
+  const buildZip = setBuildZipKurIki(90101, 1, 90102, 1);
+  const arsivKok = arsivKur('90101-set', buildZip);
+  const getir = async (url) => {
+    const id = /[?&]id=(\d+)/.exec(url)[1];
+    return { status: 200, govde: JSON.stringify({
+      Success: true, Data: `https://example.invalid/Uploads/ZKitapZipH/${id}-2.zip`, Vs: 2,
+    }) };
+  };
+  const yeniZip1 = zkitapZipKur(90101, { thumbsAdet: 1, sayfaAdet: 1, thumbKapakIcerik: 'thumb-90101-1-eski' });
+  const indir = async (url, hedef) => { fs.mkdirSync(path.dirname(hedef), { recursive: true }); fs.copyFileSync(yeniZip1, hedef); };
+
+  const sonuc = await K.cozSetKaynaklari('90101-set', {
+    arsivKok, getir, indir, onbellek: tmp('onbellek'), kitapIdler: ['90101'],
+  });
+  assert.equal(sonuc.kismi, true);
+  assert.equal(sonuc.kitaplar.length, 1, 'yalnız 90101 işlendi, 90102 atlandı');
+  assert.equal(sonuc.kitaplar[0].id, '90101');
+});
+
+test('kitapIdler: SET içinde eşleşen ID yoksa anlaşılır hata fırlatır', async () => {
+  const buildZip = setBuildZipKurIki(90103, 1, 90104, 1);
+  const arsivKok = arsivKur('90103-set', buildZip);
+  await assert.rejects(
+    () => K.cozSetKaynaklari('90103-set', {
+      arsivKok, getir: async () => ({ status: 200, govde: '{}' }), kitapIdler: ['99999'],
+    }),
+    /belirtilen kitap ID'leri bulunamadı/,
+  );
+});
+
 // ─── manifestYaz ─────────────────────────────────────────────────────────────────────────────
 
 test('manifestYaz: <kok>/<set_id>/<setSürüm>.json yazar ve okunabilir', async () => {

@@ -268,9 +268,12 @@ async function manifestYaz(sonuc, { kok = manifestKoku() } = {}) {
  * SMB'ye yazmaz). R2/yayın YOK.
  * @param {string|number} setId panel SET id'si (ör. 59835)
  * @param {{arsivKok?: string, getir?: Function, indir?: Function, headGetir?: Function,
- *   onbellek?: string, kuru?: boolean, log?: Function}} [o]
+ *   onbellek?: string, kuru?: boolean, log?: Function, kitapIdler?: Iterable<string|number>}} [o]
+ *   `kitapIdler` verilirse SET'in YALNIZ bu ID'lerine sahip alt kitapları işlenir (ör. bant
+ *   genişliği kısıtlı bir test/derleme koşusu için tek kitaba daraltmak) — SONUÇTAKİ `setSurum`
+ *   o zaman TAM SET'i DEĞİL yalnız işlenen alt kümeyi temsil eder (kısmi koşu, `kismi:true`).
  * @returns {Promise<{set_id: string, setSurum: string|null, kaynak: string, set: boolean,
- *   kitaplar: Array<object>, gectiTumu: boolean}>}
+ *   kitaplar: Array<object>, gectiTumu: boolean, kismi?: boolean}>}
  */
 async function cozSetKaynaklari(setId, {
   arsivKok = arsivKoku(),
@@ -280,7 +283,9 @@ async function cozSetKaynaklari(setId, {
   onbellek = merdiven.icerikOnbellekKoku(),
   kuru = false,
   log = () => {},
+  kitapIdler,
 } = {}) {
+  const idSuzgeci = kitapIdler ? new Set([...kitapIdler].map(String)) : null;
   const arsiv = await arsivKaynagi(setId, { kok: arsivKok, bilgi: log });
   if (!arsiv) {
     throw new Error(`webz-v2 kaynak: SET ${setId} için kaynak arşivi kaydı yok (${arsivKok}) — `
@@ -306,9 +311,12 @@ async function cozSetKaynaklari(setId, {
       if (appConfigGirdi) sablon = merdiven.ucSablonu(merdiven.zipGirdiOku(arsiv.zip, appConfigGirdi).toString('utf8'));
     } catch (_) { sablon = null; }
 
-    const kapakListesi = ig.kapaklar(xml).filter((c) => merdiven.imparkKimligiMi(c.ID));
+    let kapakListesi = ig.kapaklar(xml).filter((c) => merdiven.imparkKimligiMi(c.ID));
+    if (idSuzgeci) kapakListesi = kapakListesi.filter((c) => idSuzgeci.has(String(c.ID)));
     if (!kapakListesi.length) {
-      kitaplar.push({ kitap, kok, gecti: false, nedenler: ['menüde İmpark kapağı yok'] });
+      // Süzgeç yüzünden boşsa (o kitap klasöründe aranan ID yoksa) SESSİZCE atla — bu bir A1
+      // ihlali değil, kullanıcının bilinçli kapsam daraltması. Süzgeç YOKSA gerçek bir ihlaldir.
+      if (!idSuzgeci) kitaplar.push({ kitap, kok, gecti: false, nedenler: ['menüde İmpark kapağı yok'] });
       continue;
     }
 
@@ -389,6 +397,11 @@ async function cozSetKaynaklari(setId, {
     }
   }
 
+  if (idSuzgeci && !kitaplar.length) {
+    throw new Error(`webz-v2 kaynak: SET ${setId} içinde belirtilen kitap ID'leri bulunamadı `
+      + `(${[...idSuzgeci].join(',')})`);
+  }
+
   const vsBilinenler = kitaplar.filter((k) => k.id != null && k.vs != null).map((k) => ({ id: k.id, vs: k.vs }));
   const setSurum = vsBilinenler.length === kitaplar.filter((k) => k.id != null).length && vsBilinenler.length
     ? setSurumOzeti(vsBilinenler)
@@ -401,6 +414,7 @@ async function cozSetKaynaklari(setId, {
     set,
     kitaplar,
     gectiTumu: kitaplar.length > 0 && kitaplar.every((k) => k.gecti),
+    ...(idSuzgeci ? { kismi: true } : {}),
   };
 }
 
@@ -417,20 +431,22 @@ module.exports = {
   cozSetKaynaklari,
 };
 
-// CLI: node src/webz-v2/kaynak.js --set <id> [--kuru]
+// CLI: node src/webz-v2/kaynak.js --set <id> [--kuru] [--kitap <id>[,<id>...]]
 if (require.main === module) {
   (async () => {
     const args = process.argv.slice(2);
     const setIdx = args.indexOf('--set');
     const setId = setIdx >= 0 ? args[setIdx + 1] : null;
     const kuru = args.includes('--kuru');
+    const kitapIdx = args.indexOf('--kitap');
+    const kitapIdler = kitapIdx >= 0 ? args[kitapIdx + 1].split(',').map((s) => s.trim()).filter(Boolean) : undefined;
     if (!setId) {
-      console.error('kullanım: node src/webz-v2/kaynak.js --set <id> [--kuru]');
+      console.error('kullanım: node src/webz-v2/kaynak.js --set <id> [--kuru] [--kitap <id>[,<id>...]]');
       process.exit(2);
       return;
     }
     try {
-      const sonuc = await cozSetKaynaklari(setId, { kuru, log: (m) => console.log(m) });
+      const sonuc = await cozSetKaynaklari(setId, { kuru, kitapIdler, log: (m) => console.log(m) });
       const dosya = await manifestYaz(sonuc);
       console.log(JSON.stringify(sonuc, null, 2));
       console.log(`manifest: ${dosya}`);
