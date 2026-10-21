@@ -138,7 +138,7 @@ test('motor aynı ama eşlik farklı → güncel SAYILMAZ, doldur çağrılır',
   const o = ortam({ eski: false });
   kanonikYaz(o.d, MOTOR, Buffer.from('/* eski eşlik */ var y = 1;\n'), '2026.10.21');
   let cagrildi = 0;
-  const r = await K.esitle({ ayar: o.ayar, getir: cdn(CDN), simdi: () => new Date(2026, 9, 22),
+  const r = await K.esitle({ ayar: o.ayar, getir: cdn(CDN),
     doldur: async () => { cagrildi++; kanonikYaz(o.d, MOTOR, ESLIK, '2026.10.21'); return ''; } });
   assert.equal(cagrildi, 1);
   assert.equal(r.durum, 'esitlendi');
@@ -149,7 +149,7 @@ test('bayat yerel (2026.9.12) → doldur İNDİRİLEN baytlarla (--kaynak/--esli
   const cagri = [];
   const indirilen = [];
   const r = await K.esitle({
-    ayar: o.ayar, getir: async (u) => { indirilen.push(u); return cdn(CDN)(u); }, simdi: () => new Date(2026, 9, 21, 16, 0),
+    ayar: o.ayar, getir: async (u) => { indirilen.push(u); return cdn(CDN)(u); },
     doldur: async (arg) => {
       const al = (b) => arg[arg.indexOf(b) + 1];
       cagri.push({ arg, motor: fs.readFileSync(al('--kaynak')), eslik: fs.readFileSync(al('--eslik')) });
@@ -172,7 +172,7 @@ test('bayat yerel (2026.9.12) → doldur İNDİRİLEN baytlarla (--kaynak/--esli
 test('kanonik yok (ilk kurulum) → yine eşitlenir', async () => {
   const o = ortam({ eski: false });
   const r = await K.esitle({
-    ayar: o.ayar, getir: cdn(CDN), simdi: () => new Date(2026, 9, 21),
+    ayar: o.ayar, getir: cdn(CDN),
     doldur: async () => { kanonikYaz(o.d, MOTOR, ESLIK, '2026.10.21'); return ''; },
   });
   assert.equal(r.durum, 'esitlendi');
@@ -257,6 +257,40 @@ test('O3: sonuç imzalı merkez yayınıyla kıyaslanır; geçiş sırası belge
   const belge = fs.readFileSync(path.join(__dirname, '..', '..', '.claude/docs/windows-paketleme-sozlesmesi.md'), 'utf8');
   assert.match(belge, /merkez \(Mac[^\n]*\n\s*→ G yayını[^\n]*\n\s*→ kasa/);
   assert.match(belge, /src\/runtime\/kitap-guncelleyici\.js/, 'kasaya giden dosyalar listesinde E2 bağımlılığı');
+});
+
+test('O4: eski imzalı manifest yeniden oynatılırsa dogrulanamadi; aynı/yeni manifest geçer; zincir kanonikte', async () => {
+  const o = ortam();
+  const V2 = Buffer.from('/* motor v2 */ var x = 2; /* kanca: 2b111a3aee86ed32e95ac48.js */\n');
+  const yeni = { [`${TABAN}/43e23fce2b7009474555a77.js`]: V2, [`${TABAN}/${K.ESLIK_AD}`]: ESLIK,
+    ...manifestKur({ motor: V2, surum: '2.0.21', onceki: '2.0.20', uretim: '2026-11-05T10:00:00Z' }) };
+  const doldur = (m) => async () => { kanonikYaz(o.d, m, ESLIK, '2026.11.5'); return ''; };
+  const r1 = await K.esitle({ ayar: o.ayar, getir: cdn(yeni), doldur: doldur(V2) });
+  assert.equal(r1.durum, 'esitlendi');
+  assert.equal(r1.surum, '2026.11.5', 'etiket tabanı manifestin uretim tarihi (yerel saat değil)');
+  const oku = () => JSON.parse(fs.readFileSync(o.ayar.kanonikYol, 'utf8'));
+  assert.deepEqual(oku().gManifest, { set: '72378', surum: '2.0.21', onceki: '2.0.20' });
+  // Saldırgan CDN'e eski (2.0.20) imzalı manifest + eski motoru geri koyar.
+  const r2 = await K.esitle({ ayar: o.ayar, getir: cdn(CDN), doldur: () => assert.fail('doldur') });
+  assert.equal(r2.durum, 'dogrulanamadi');
+  assert.equal(r2.tur, 'yeniden-oynatma');
+  assert.match(r2.sebep, /2\.0\.20 kayıtlı 2\.0\.21'dan düşük/);
+  assert.equal(oku().sha12, sha12(V2), 'kanonik geri sarılmadı');
+  // Aynı manifest → guncel; aynı motorla daha yeni yayın → guncel + zincir ilerler.
+  assert.equal((await K.esitle({ ayar: o.ayar, getir: cdn(yeni), doldur: () => assert.fail('doldur') })).durum, 'guncel');
+  const dahaYeni = { ...yeni, ...manifestKur({ motor: V2, surum: '2.0.22', onceki: '2.0.21' }) };
+  assert.equal((await K.esitle({ ayar: o.ayar, getir: cdn(dahaYeni), doldur: () => assert.fail('doldur') })).durum, 'guncel');
+  assert.deepEqual(oku().gManifest, { set: '72378', surum: '2.0.22', onceki: '2.0.21' });
+  assert.ok(require('../packaging/motor-surumu').kanonikDogrulaEsz(o.ayar.kanonikYol), 'gManifest kanonik doğrulamasını bozmaz');
+});
+
+test('O4: manifestte uretim yok ya da sürüm G3 değil → dogrulanamadi (imza)', async () => {
+  const o = ortam();
+  for (const ek of [{ uretim: '' }, { surum: 'x' }]) {
+    const r = await K.esitle({ ayar: o.ayar, getir: cdn({ ...CDN, ...manifestKur(ek) }), doldur: () => assert.fail('doldur') });
+    assert.equal(r.durum, 'dogrulanamadi', JSON.stringify(ek));
+    assert.equal(r.tur, 'imza');
+  }
 });
 
 test('kasa ortam.ps1 eşitlemeyi AÇMAZ (E2: imzalı manifest doğrulaması gelene kadar)', () => {

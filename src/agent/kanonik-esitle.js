@@ -26,6 +26,11 @@
  * eşlik) → kasa (bu modül). Kasa Mac'e erişemez; MERKEZ = imzalı G yayını. Sonuç kanoniği bu
  * yayının bildirdiği sha12'lerle kıyaslanır (`merkezSha12`). Merkez değişip G yayını yapılmadıysa
  * kasa önceki merkezi yazar; Mac motor bekçisi (`tools/motor-bekcisi`) o paketleri `eski` işaretler.
+ *
+ * SÜRÜM ZİNCİRİ (O4): motor sürüm etiketinin tabanı imzalı manifestin `uretim` tarihidir (yerel saat
+ * değil: aynı yayın her makinede aynı taban). kanonik.json'a `gManifest {set, surum, onceki}` yazılır;
+ * aynı setin kayıtlıdan DÜŞÜK sürümlü imzalı manifesti `dogrulanamadi` (tür `yeniden-oynatma`) —
+ * CDN'e eski imzalı manifest + eski motor koyan biri kasayı geri saramaz.
  */
 const fs = require('fs');
 const os = require('os');
@@ -108,6 +113,15 @@ function hamKanonik(yol) {
   try { return JSON.parse(fs.readFileSync(yol, 'utf8')); } catch (e) { return null; }
 }
 
+/** kanonik.json'a gManifest yazar (geçici dosya + yeniden adlandırma); öteki alanlar aynen kalır. */
+function gManifestYaz(yol, gm) {
+  const j = JSON.parse(fs.readFileSync(yol, 'utf8'));
+  j.gManifest = gm;
+  const gecici = `${yol}.tmp-g-${process.pid}`;
+  fs.writeFileSync(gecici, `${JSON.stringify(j, null, 2)}\n`);
+  fs.renameSync(gecici, yol);
+}
+
 /** Yerel kanonik bu CDN çiftine eşit mi (doğrulanmış kanonik + eşlik sha12). */
 function esitMi(yerel, motorSha, eslikSha) {
   return Boolean(yerel && yerel.sha12 === motorSha
@@ -116,10 +130,10 @@ function esitMi(yerel, motorSha, eslikSha) {
 
 /**
  * @returns {Promise<{durum:'kapali'|'guncel'|'esitlendi'|'dogrulanamadi', tur?:string, sebep?:string,
- *   sha12?:string}>}  tur (yalnız dogrulanamadi): ayar · cdn · imza · uyusmazlik · doldur
+ *   sha12?:string}>}  tur (yalnız dogrulanamadi): ayar · cdn · imza · uyusmazlik · doldur · yeniden-oynatma
  */
 async function esitle({ ayar = ayarlar(), getir = varsayilanGetir, doldur = varsayilanDoldur,
-  simdi = () => new Date(), log = () => {} } = {}) {
+  log = () => {} } = {}) {
   if (!ayar.acik) return { durum: 'kapali' };
   const tc = tabanCoz(ayar.taban);
   if (!tc) return { durum: 'dogrulanamadi', tur: 'ayar', sebep: `taban …/set/<id>/dosya/<kitap> biçiminde değil: ${ayar.taban}` };
@@ -146,14 +160,37 @@ async function esitle({ ayar = ayarlar(), getir = varsayilanGetir, doldur = vars
   // Merkez = imzalı G yayınının bildirdiği çift (O3). Kıyaslar indirilen bayta değil buna yapılır.
   const merkez = md.merkez;
   const gYayin = `G ${tc.setKimligi} ${md.manifest.surum}`;
+  // O4: sürüm zinciri + yeniden oynatma.
+  const gm = { set: String(tc.setKimligi), surum: String(md.manifest.surum),
+    onceki: md.manifest.onceki == null ? null : String(md.manifest.onceki) };
+  if (!kg.gSurumCoz(gm.surum)) {
+    return { durum: 'dogrulanamadi', tur: 'imza', sebep: `imzalı manifest sürümü G3 değil: ${gm.surum}` };
+  }
+  const uretim = new Date(md.manifest.uretim);
+  if (!md.manifest.uretim || Number.isNaN(uretim.getTime())) {
+    return { durum: 'dogrulanamadi', tur: 'imza', sebep: 'imzalı manifestte uretim tarihi yok' };
+  }
+  const yerelHam = hamKanonik(ayar.kanonikYol);
+  const kayitli = yerelHam && yerelHam.gManifest;
+  const ayniZincir = Boolean(kayitli && String(kayitli.set) === gm.set && kg.gSurumCoz(String(kayitli.surum)));
+  if (ayniZincir && kg.gSurumKiyasla(gm.surum, String(kayitli.surum)) < 0) {
+    return { durum: 'dogrulanamadi', tur: 'yeniden-oynatma',
+      sebep: `imzalı manifest ${gm.surum} kayıtlı ${kayitli.surum}'dan düşük (eski manifest yeniden oynatılıyor)` };
+  }
   const ms = sha12(motor);
   const es = sha12(eslik);
   if (esitMi(M.kanonikDogrulaEsz(ayar.kanonikYol), merkez.sha12, merkez.eslikSha12)) {
+    // Aynı motor, daha yeni (ya da ilk) yayın: zincir kaydı ilerler.
+    if (!ayniZincir || kg.gSurumKiyasla(gm.surum, String(kayitli.surum)) > 0) {
+      try { gManifestYaz(ayar.kanonikYol, gm); } catch (e) {
+        return { durum: 'dogrulanamadi', tur: 'doldur', sebep: `gManifest yazılamadı: ${e.message}` };
+      }
+    }
     return { durum: 'guncel', sha12: ms, merkezSha12: merkez.sha12, gYayin };
   }
   let surum;
   try {
-    surum = require('../../scripts/motor-kanonik-doldur').surumUret(simdi(), ms, hamKanonik(ayar.kanonikYol));
+    surum = require('../../scripts/motor-kanonik-doldur').surumUret(uretim, ms, yerelHam);
   } catch (e) {
     return { durum: 'dogrulanamadi', tur: 'doldur', sebep: `sürüm üretilemedi: ${e.message}` };
   }
@@ -178,6 +215,9 @@ async function esitle({ ayar = ayarlar(), getir = varsayilanGetir, doldur = vars
   if (!esitMi(son, merkez.sha12, merkez.eslikSha12)) {
     return { durum: 'dogrulanamadi', tur: 'uyusmazlik',
       sebep: `kanonik ${son.sha12} ≠ merkez ${merkez.sha12}/${merkez.eslikSha12} (${gYayin}; CDN ${ms}/${es})` };
+  }
+  try { gManifestYaz(ayar.kanonikYol, gm); } catch (e) {
+    return { durum: 'dogrulanamadi', tur: 'doldur', sebep: `gManifest yazılamadı: ${e.message}` };
   }
   return { durum: 'esitlendi', sha12: ms, merkezSha12: merkez.sha12, gYayin, surum };
 }
