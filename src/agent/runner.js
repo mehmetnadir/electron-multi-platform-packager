@@ -2885,6 +2885,11 @@ async function processJob(auth, job) {
         const birakildi = await releaseJob(auth, job, sebep);
         warn(`${job.bookId} windows üretimi DURDU: ${sebep} — failed YAZILMADI, `
           + (birakildi ? 'kira BIRAKILDI' : 'kira bırakılamadı (süre dolunca kuyruğa döner)'));
+        // O1: görünür bildirim, gerekçe türü başına 24 sa'da bir (her iş için değil).
+        if (kanonikEsitle.bildirimGerekirMi(ke.tur)) {
+          bildirGonder({ basarili: false, bookId: job.bookId, bookTitle: job.bookTitle, platform: 'windows',
+            ayrinti: `kanonik doğrulanamadı (${ke.tur || 'bilinmiyor'}): ${ke.sebep} — Windows üretimi durdu` });
+        }
         return { ertelendi: true, sebep };
       }
       if (ke.durum !== 'kapali') log(`kanonik eşitleme: ${ke.durum} (${ke.sha12})`);

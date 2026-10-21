@@ -210,10 +210,38 @@ test('runner: eşitleme Windows planında, KAYNAKTAN ve hazır kısa devreden Ö
   assert.ok(w > 0 && i > w, 'winPlan sonrası');
   assert.ok(i < src.indexOf('windowsHazir.hazirBul(CONFIG, job.bookId, winPlan.surum)', w), 'hazır kısa devreden önce');
   assert.ok(i < src.indexOf('const imparkBilgiUrl', w), 'kaynak kararından önce');
-  const blok = src.slice(i, i + 900);
+  const blok = src.slice(i, src.indexOf('return { ertelendi: true, sebep }', i) + 40);
   assert.match(blok, /kanonik doğrulanamadı/);
   assert.match(blok, /releaseJob\(auth, job, sebep\)/);
   assert.match(blok, /return \{ ertelendi: true, sebep \}/);
+  // O1: görünür bildirim, tür başına soğumalı.
+  assert.match(blok, /if \(kanonikEsitle\.bildirimGerekirMi\(ke\.tur\)\) \{\s*bildirGonder\(\{ basarili: false,/);
+});
+
+test('O1: her doğrulanamadı sonucu gerekçe türü taşır (ayar/cdn/imza/uyusmazlik/doldur)', async () => {
+  const o = ortam();
+  const kos = (ek, harita = CDN, doldur = () => assert.fail('doldur')) => K.esitle({ ayar: { ...o.ayar, ...ek }, getir: cdn(harita), doldur });
+  assert.equal((await kos({ taban: 'https://x.invalid/b' })).tur, 'ayar');
+  assert.equal((await kos({}, {})).tur, 'cdn');
+  assert.equal((await kos({}, { ...CDN, [`${TABAN}/${K.ESLIK_AD}`]: Buffer.alloc(0) })).tur, 'cdn');
+  assert.equal((await kos({ acikAnahtar: '' })).tur, 'imza');
+  assert.equal((await kos({}, { ...CDN, [`${TABAN}/43e23fce2b7009474555a77.js`]: Buffer.from('x') })).tur, 'uyusmazlik');
+  assert.equal((await kos({}, { ...CDN, ...manifestKur({ set: '1' }) })).tur, 'uyusmazlik');
+  assert.equal((await kos({}, CDN, async () => { throw new Error('HATA'); })).tur, 'doldur');
+  assert.equal((await kos({}, CDN, async () => 'yazmadım')).tur, 'uyusmazlik');
+});
+
+test('O1: bildirim tür başına 24 sa\'da bir; bozuk durum dosyası sessizlik değil bildirim', () => {
+  const yol = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ke-bildirim-')), 'alt', 'durum.json');
+  const t0 = Date.UTC(2026, 9, 21, 12);
+  assert.equal(K.bildirimGerekirMi('cdn', { simdi: t0, yol }), true, 'ilk');
+  assert.equal(K.bildirimGerekirMi('cdn', { simdi: t0 + 3600e3, yol }), false, '1 sa sonra aynı tür');
+  assert.equal(K.bildirimGerekirMi('imza', { simdi: t0 + 3600e3, yol }), true, 'başka tür');
+  assert.equal(K.bildirimGerekirMi('cdn', { simdi: t0 + K.BILDIRIM_SOGUMA_MS - 1, yol }), false, '24 sa dolmadan');
+  assert.equal(K.bildirimGerekirMi('cdn', { simdi: t0 + K.BILDIRIM_SOGUMA_MS, yol }), true, '24 sa sonra');
+  fs.writeFileSync(yol, '{bozuk');
+  assert.equal(K.bildirimGerekirMi('cdn', { simdi: t0 + K.BILDIRIM_SOGUMA_MS + 1, yol }), true, 'bozuk dosya');
+  assert.equal(K.BILDIRIM_SOGUMA_MS, 24 * 3600 * 1000);
 });
 
 test('kasa ortam.ps1 eşitlemeyi AÇMAZ (E2: imzalı manifest doğrulaması gelene kadar)', () => {

@@ -55,11 +55,11 @@ const sha256 = (b) => crypto.createHash('sha256').update(b).digest('hex');
  * @returns {{tamam: true, manifest: object} | {tamam: false, sebep: string}}
  */
 function manifestDogrula({ manHam, imza, acikAnahtar, setKimligi, kitap, motor, eslik }) {
-  const red = (sebep) => ({ tamam: false, sebep });
-  if (!acikAnahtar) return red('açık anahtar yok (EMPP_GUNCELLEME_ACIK_ANAHTAR)');
-  if (!kg.manifestImzasiGecerliMi(manHam, String(imza || ''), acikAnahtar)) return red('manifest imzası geçersiz');
+  const red = (sebep, tur = 'uyusmazlik') => ({ tamam: false, sebep, tur });
+  if (!acikAnahtar) return red('açık anahtar yok (EMPP_GUNCELLEME_ACIK_ANAHTAR)', 'imza');
+  if (!kg.manifestImzasiGecerliMi(manHam, String(imza || ''), acikAnahtar)) return red('manifest imzası geçersiz', 'imza');
   let man;
-  try { man = JSON.parse(Buffer.from(manHam).toString('utf8')); } catch (e) { return red('manifest JSON değil'); }
+  try { man = JSON.parse(Buffer.from(manHam).toString('utf8')); } catch (e) { return red('manifest JSON değil', 'imza'); }
   if (!man || String(man.setKimligi) !== String(setKimligi)) {
     return red(`manifest seti ${man && man.setKimligi} ≠ taban seti ${setKimligi}`);
   }
@@ -108,13 +108,14 @@ function esitMi(yerel, motorSha, eslikSha) {
 }
 
 /**
- * @returns {Promise<{durum:'kapali'|'guncel'|'esitlendi'|'dogrulanamadi', sebep?:string, sha12?:string}>}
+ * @returns {Promise<{durum:'kapali'|'guncel'|'esitlendi'|'dogrulanamadi', tur?:string, sebep?:string,
+ *   sha12?:string}>}  tur (yalnız dogrulanamadi): ayar · cdn · imza · uyusmazlik · doldur
  */
 async function esitle({ ayar = ayarlar(), getir = varsayilanGetir, doldur = varsayilanDoldur,
   simdi = () => new Date(), log = () => {} } = {}) {
   if (!ayar.acik) return { durum: 'kapali' };
   const tc = tabanCoz(ayar.taban);
-  if (!tc) return { durum: 'dogrulanamadi', sebep: `taban …/set/<id>/dosya/<kitap> biçiminde değil: ${ayar.taban}` };
+  if (!tc) return { durum: 'dogrulanamadi', tur: 'ayar', sebep: `taban …/set/<id>/dosya/<kitap> biçiminde değil: ${ayar.taban}` };
   const motorUrl = `${ayar.taban}/${M.MOTOR_DOSYA_ADI}`;
   const eslikUrl = `${ayar.taban}/${ESLIK_AD}`;
   let manHam;
@@ -127,14 +128,14 @@ async function esitle({ ayar = ayarlar(), getir = varsayilanGetir, doldur = vars
     motor = await getir(motorUrl);
     eslik = await getir(eslikUrl);
   } catch (e) {
-    return { durum: 'dogrulanamadi', sebep: `CDN'e ulaşılamadı: ${String(e.message || e).slice(0, 200)}` };
+    return { durum: 'dogrulanamadi', tur: 'cdn', sebep: `CDN'e ulaşılamadı: ${String(e.message || e).slice(0, 200)}` };
   }
   if (!motor || !motor.length || !eslik || !eslik.length) {
-    return { durum: 'dogrulanamadi', sebep: 'CDN boş dosya döndü' };
+    return { durum: 'dogrulanamadi', tur: 'cdn', sebep: 'CDN boş dosya döndü' };
   }
   const md = manifestDogrula({ manHam, imza, acikAnahtar: ayar.acikAnahtar, setKimligi: tc.setKimligi,
     kitap: tc.kitap, motor, eslik });
-  if (!md.tamam) return { durum: 'dogrulanamadi', sebep: `imzalı manifest: ${md.sebep}` };
+  if (!md.tamam) return { durum: 'dogrulanamadi', tur: md.tur, sebep: `imzalı manifest: ${md.sebep}` };
   const ms = sha12(motor);
   const es = sha12(eslik);
   if (esitMi(M.kanonikDogrulaEsz(ayar.kanonikYol), ms, es)) return { durum: 'guncel', sha12: ms };
@@ -142,7 +143,7 @@ async function esitle({ ayar = ayarlar(), getir = varsayilanGetir, doldur = vars
   try {
     surum = require('../../scripts/motor-kanonik-doldur').surumUret(simdi(), ms, hamKanonik(ayar.kanonikYol));
   } catch (e) {
-    return { durum: 'dogrulanamadi', sebep: `sürüm üretilemedi: ${e.message}` };
+    return { durum: 'dogrulanamadi', tur: 'doldur', sebep: `sürüm üretilemedi: ${e.message}` };
   }
   let gecici = null;
   try {
@@ -155,17 +156,38 @@ async function esitle({ ayar = ayarlar(), getir = varsayilanGetir, doldur = vars
       '--hedef', path.dirname(ayar.kanonikYol)]);
     log(`kanonik eşitleme: ${cikti}`);
   } catch (e) {
-    return { durum: 'dogrulanamadi', sebep: `motor-kanonik-doldur: ${String(e.message || e).slice(0, 200)}` };
+    return { durum: 'dogrulanamadi', tur: 'doldur', sebep: `motor-kanonik-doldur: ${String(e.message || e).slice(0, 200)}` };
   } finally {
     // Kendi açtığımız geçici dizin (kanonik hedefe atomik kopyalandı).
     if (gecici) { try { fs.rmSync(gecici, { recursive: true, force: true }); } catch (e) { /* bilgi */ } }
   }
   const son = M.kanonikDogrulaEsz(ayar.kanonikYol);
-  if (!son) return { durum: 'dogrulanamadi', sebep: 'yazılan kanonik doğrulanmadı' };
+  if (!son) return { durum: 'dogrulanamadi', tur: 'doldur', sebep: 'yazılan kanonik doğrulanmadı' };
   if (!esitMi(son, ms, es)) {
-    return { durum: 'dogrulanamadi', sebep: `kanonik ${son.sha12} ≠ CDN ${ms}/${es} (indirme arasında değişti?)` };
+    return { durum: 'dogrulanamadi', tur: 'uyusmazlik', sebep: `kanonik ${son.sha12} ≠ CDN ${ms}/${es} (indirme arasında değişti?)` };
   }
   return { durum: 'esitlendi', sha12: ms, surum };
 }
 
-module.exports = { VARSAYILAN_TABAN, ESLIK_AD, ayarlar, tabanCoz, manifestDogrula, esitMi, esitle };
+const BILDIRIM_SOGUMA_MS = 24 * 3600 * 1000;
+const BILDIRIM_DURUM_VARSAYILAN = path.join(os.homedir(), '.empp-agent', 'kanonik-esitle-bildirim.json');
+
+/**
+ * Doğrulanamadı bildirimi gönderilsin mi (O1)? Tür başına 24 sa'da bir. Evet ise anı kaydeder.
+ * Durum dosyası bozuk / okunamazsa EVET (sessiz kalmak yerine). Yazılamazsa da EVET.
+ */
+function bildirimGerekirMi(tur, { simdi = Date.now(), yol = BILDIRIM_DURUM_VARSAYILAN } = {}) {
+  const t = String(tur || 'bilinmiyor');
+  let d = {};
+  try { d = JSON.parse(fs.readFileSync(yol, 'utf8')) || {}; } catch (e) { d = {}; }
+  const son = Number(d[t]) || 0;
+  if (son && simdi >= son && simdi - son < BILDIRIM_SOGUMA_MS) return false;
+  try {
+    fs.mkdirSync(path.dirname(yol), { recursive: true });
+    fs.writeFileSync(yol, JSON.stringify({ ...d, [t]: simdi }));
+  } catch (e) { /* bildirim yine gider */ }
+  return true;
+}
+
+module.exports = { VARSAYILAN_TABAN, ESLIK_AD, BILDIRIM_SOGUMA_MS, ayarlar, tabanCoz, manifestDogrula, esitMi, esitle,
+  bildirimGerekirMi };
