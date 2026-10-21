@@ -11,7 +11,7 @@
  * modelinde örtü = tam olarak bu manifestin içeriği.
  *
  * G KAPSAMI (Nadir 26.09): kök `index.html`, set bileşimi (kitap ekle/çıkar) ve
- * `bookN/43e23fce2b7009474555a77.js`. Set bileşimi MENÜYÜ de kapsar (2026-09-26): kartlar
+ * `bookN/43e23fce2b7009474555a77.js` (+ katman motoru, 21.10; + kök `empp-fs-shim.js`, 21.10). Set bileşimi MENÜYÜ de kapsar (2026-09-26): kartlar
  * Web-Z kabuğunda `index.html`'de değil `MENU_YOLLARI`'nda yazılıdır; `--ekle`/`--cikar` onları
  * günceller (`menu.js`). Kapsam dışı bir yol önceki manifestte bile olsa RED (sessiz taşıma yok).
  *
@@ -30,6 +30,15 @@ const MOTOR_DOSYA_ADI = '43e23fce2b7009474555a77.js';
  * (`androidDisiMi`).
  */
 const KATMAN_MOTOR_DOSYA_ADI = '2b111a3aee86ed32e95ac48.js';
+/**
+ * KÖK FS-SHIM (21.10): `empp-fs-shim.js` renderer'da koşar ve G KÖPRÜSÜNÜ taşır: sahadaki eski ana
+ * süreç G güncellemesini indirince köprü uygulamayı yeniden başlatır, aynı sayfaya döner
+ * (`src/platforms/common/fs-shim.js` gKopruKur). Paket kökünde TEK kopyadır; bütün sayfalar onu
+ * yükler (`../empp-fs-shim.js`). YALNIZ Electron (mac/Pardus/Windows) ucuna yazılır: Android paketi
+ * `empp-android-shim.js` kullanır, bu dosya orada yoktur (`androidDisiMi`). Ana süreç dosyaları
+ * (`main.js`, `empp-set-guncelleyici.js`) G kapsamına GİRMEZ (istemcide `ORTU_ETKISIZ_KOK`).
+ */
+const FS_SHIM_DOSYA_ADI = 'empp-fs-shim.js';
 const INDEX_YOLU = 'index.html';
 /**
  * Web-Z (sf425) menü dosyaları — kartlar `index.html`'den DEĞİL bunlardan çizilir
@@ -56,9 +65,12 @@ function siraliAnahtar(a, b) {
  */
 const KOK_ANAHTARI = 'kok';
 
-/** Yol G kapsamında mı: `index.html`, menü dosyası (`MENU_YOLLARI`), `bookN/` ya da kökte motor/katman. */
+/**
+ * Yol G kapsamında mı: `index.html`, menü dosyası (`MENU_YOLLARI`), kök `empp-fs-shim.js`, `bookN/`
+ * ya da kökte motor/katman.
+ */
 function gYoluMu(yol) {
-  if (yol === INDEX_YOLU || MENU_YOLLARI.includes(yol)) return true;
+  if (yol === INDEX_YOLU || yol === FS_SHIM_DOSYA_ADI || MENU_YOLLARI.includes(yol)) return true;
   const p = String(yol).split('/');
   if (p.length === 1) return p[0] === MOTOR_DOSYA_ADI || p[0] === KATMAN_MOTOR_DOSYA_ADI;
   return (
@@ -76,8 +88,12 @@ function katmanMotorYolu(dizin) {
   return dizin === KOK_ANAHTARI ? KATMAN_MOTOR_DOSYA_ADI : `${dizin}/${KATMAN_MOTOR_DOSYA_ADI}`;
 }
 
-/** Bu G yolu Android ucuna YAZILMAZ mı (Android istemcisi kapsam dışı sayıp güncellemeyi reddeder)? */
+/**
+ * Bu G yolu Android ucuna YAZILMAZ mı? `bookN/2b111` (Android istemcisi kapsam dışı sayıp güncellemeyi
+ * reddeder) ve kök `empp-fs-shim.js` (Electron renderer dosyası; Android paketinde yok).
+ */
 function androidDisiMi(yol) {
+  if (yol === FS_SHIM_DOSYA_ADI) return true;
   const p = String(yol).split('/');
   return p.length === 2 && KITAP_DIZIN_DESENI.test(p[0]) && p[1] === KATMAN_MOTOR_DOSYA_ADI;
 }
@@ -177,6 +193,7 @@ function oncekiDurum(onceki) {
  * @param {object|null} onceki  doğrulanmış önceki manifest (yoksa null — ilk yayın)
  * @param {object} d  değişiklikler:
  *   `index`    {sha256, boyut} | undefined
+ *   `shim`     {sha256, boyut} | undefined — kök `empp-fs-shim.js` (`--fs-shim`; yalnız Electron ucu)
  *   `motorlar` {bookN: {sha256, boyut}}
  *   `katmanMotorlar` {bookN: {sha256, boyut}} — `bookN/2b111….js` (katman motoru, `--katman-motor`)
  *   `ekle`     {bookN: {kaynak, sha256, boyut}}
@@ -214,6 +231,7 @@ function birlestir(onceki, d) {
       throw new Error(`${k} çıkarılıyor; aynı yayında katman motoru güncellenemez`);
   }
   if (deg.index !== undefined && !ozetGecerliMi(deg.index)) throw new Error('index özeti bozuk');
+  if (deg.shim !== undefined && !ozetGecerliMi(deg.shim)) throw new Error('fs-shim özeti bozuk');
   for (const [k, v] of Object.entries(motorlar))
     if (!ozetGecerliMi(v)) throw new Error(`${k} motor özeti bozuk`);
   for (const [k, v] of Object.entries(katmanMotorlar))
@@ -226,6 +244,7 @@ function birlestir(onceki, d) {
     if (!gYoluMu(y)) throw new Error(`--dusur: yol G kapsamında değil: ${JSON.stringify(y)}`);
     const yazilan =
       (y === INDEX_YOLU && deg.index !== undefined) ||
+      (y === FS_SHIM_DOSYA_ADI && deg.shim !== undefined) ||
       Object.keys(motorlar).some((k) => motorYolu(k) === y) ||
       Object.keys(katmanMotorlar).some((k) => katmanMotorYolu(k) === y) ||
       Object.prototype.hasOwnProperty.call(menu, y);
@@ -249,6 +268,7 @@ function birlestir(onceki, d) {
   }
   if (
     deg.index === undefined &&
+    deg.shim === undefined &&
     !Object.keys(motorlar).length &&
     !Object.keys(katmanMotorlar).length &&
     !Object.keys(ekle).length &&
@@ -256,7 +276,7 @@ function birlestir(onceki, d) {
     !Object.keys(menu).length &&
     !dusur.length
   ) {
-    throw new Error('değişiklik yok: --index, --motor, --ekle, --cikar ya da --dusur verin');
+    throw new Error('değişiklik yok: --index, --fs-shim, --motor, --ekle, --cikar ya da --dusur verin');
   }
 
   const eski = oncekiDurum(onceki);
@@ -293,6 +313,9 @@ function birlestir(onceki, d) {
   }
   if (deg.index !== undefined)
     kabuk.set(INDEX_YOLU, { yol: INDEX_YOLU, sha256: deg.index.sha256, boyut: deg.index.boyut });
+  if (deg.shim !== undefined) {
+    kabuk.set(FS_SHIM_DOSYA_ADI, { yol: FS_SHIM_DOSYA_ADI, sha256: deg.shim.sha256, boyut: deg.shim.boyut });
+  }
   for (const [k, v] of Object.entries(motorlar)) {
     kabuk.set(motorYolu(k), { yol: motorYolu(k), sha256: v.sha256, boyut: v.boyut });
   }
@@ -331,6 +354,7 @@ function birlestir(onceki, d) {
 module.exports = {
   MOTOR_DOSYA_ADI,
   KATMAN_MOTOR_DOSYA_ADI,
+  FS_SHIM_DOSYA_ADI,
   KOK_ANAHTARI,
   INDEX_YOLU,
   MENU_WEBZ_YAMA,
