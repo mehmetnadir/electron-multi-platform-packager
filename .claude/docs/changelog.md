@@ -12,6 +12,16 @@
   da çıkarır — düzenli A1 app.asar artık rc 0 (eskiden yanlış rc 3).
 - Test: `kanonik-esle.test.js` (17), `probook-kanonik.test.js` (10), `runner-kanonik-damga.test.js` (6),
   `motor-kapisi.test.js` (+2), `kanonik-surum.test.js` sentinel güncellendi; yalıtım: `EMPP_MERKEZ_KANONIK_DAMGA`.
+- Bağımsız inceleme düzeltmeleri (agy review, aynı gün): Mac'te bileşen ANLIK okunamazsa (kanonik.json yazma anı)
+  bayrak/damga/son-esit korunur (YÜKSEK-1); ssh/rsync zaman aşımı (perl alarm) + takılı Mac kilidi devralınır, pid
+  yeniden kullanımı ayrımı (ORTA-2); `al` yanıtı kaybolsa da `birak` (ORTA-3); damga kilitten ÖNCE (ORTA-4);
+  yalnız İLERİ eşle, bilinçli geri alma `KANONIK_ESLE_GERI=1` (ORTA-5); ProBook'ta damga yok → `kanonik-bilinmiyor`,
+  eşlik imzası da kıyaslanır (ORTA-6); `--partial-dir=.kismi`, damga yazılamazsa dur (ORTA-7); `printf %q` (DÜŞÜK-8);
+  bayrak kaldırmada önce mv sonra sahip kontrolü (DÜŞÜK-9); `EMPP_PROBOOK_KANONIK_ESITLE=0` iken saatte bir
+  `--kapat` (kendi bayrağı kalkar, DÜŞÜK-10); damga yokken yerel sha256 hesaplanmaz (DÜŞÜK-11);
+  atomik yazım: `motor-surumu.js` `paket.json` ve `scripts/kabuk-kanonik-doldur.js` kabuk `kanonik.json` (motor `kanonik.json` +
+  43e23 zaten geçici ad + rename'di: `motor-kanonik-doldur.js:116-120,265-266`). Test: kanonik-esle 34, probook-kanonik 15,
+  runner-kanonik-damga 8, motor-surumu +1, kabuk-kanonik-doldur +1.
   Tam takım 4608 → 4643 test; bilinen kırmızılar değişmedi: `g-uctan-uca` "hazirla + kos" ve `runner-pardus`
   "timeout aşılırsa" (zamanlama yarışı: değişmemiş HEAD'de 0/5 geçti) → NÖBETÇİ iç koşusu.
 

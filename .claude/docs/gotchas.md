@@ -235,10 +235,15 @@
   gösterdi (üretici KENDİ yerel kanoniğiyle kıyaslıyor: `packagingService.js` `motorDegistir(…, undefined)`).
   Kök neden: kanonik yalnız `kur.sh` ve `arsiv-esle.sh` (yalnız LAN) ile gidiyordu. Kalıcı çare:
   `tools/probook/kanonik-esle.sh` (arşivden AYRI, LAN şartı yok) — Mac ajanı (`probook-kanonik.js`) her nabızda
-  tetikler (`EMPP_PROBOOK_KANONIK_ESITLE=0` kapatır, `=kuru` yalnız rapor). Sıra: fark → ProBook'u DURAKLAT
-  (`kanonik-esle:` imzalı bayrak) → ortak kabul kilidi → merkez damgası `~/.empp-agent/merkez-kanonik.json`
-  (veriden ÖNCE) → motor/eşlik/kabuk → kanonik.json (en son) → ProBook node'uyla `motor-kanonik.js on` +
-  `kabuk-kanonik.js on` rc 0 → bırak. Doğrulama düşerse bayrak KALIR + ntfy `bekci` (sapma 10 dk sürerse,
+  tetikler (`EMPP_PROBOOK_KANONIK_ESITLE=0` eşlemeyi kapatır ama saatte bir `--kapat` ile kendi bayrağını
+  kaldırır; `=kuru` yalnız rapor). Sıra: fark → ProBook'u DURAKLAT (`kanonik-esle:` imzalı bayrak) → merkez
+  damgası `~/.empp-agent/merkez-kanonik.json` (veriden ve kilitten ÖNCE; yazılamazsa DUR) → ortak kabul kilidi →
+  motor/eşlik/kabuk (`--partial-dir=.kismi`) → kanonik.json (en son) → ProBook node'uyla `motor-kanonik.js on` +
+  `kabuk-kanonik.js on` rc 0 → bırak. Mac'te bir bileşen ANLIK okunamazsa (kanonik.json yazma anı) hiçbir şey
+  değişmez (bayrak/damga/son-esit korunur). Yalnız İLERİ eşler (Mac sürümü ProBook'unkinden kesin yüksek değilse
+  reddeder; bilinçli geri alma: `KANONIK_ESLE_GERI=1`). ssh/rsync zaman aşımlı (`KANONIK_ESLE_UZAK_SN`,
+  `_RSYNC_SN`); takılı Mac kilidi `_KILIT_YAS_DK` (30) sonra devralınır. ProBook'ta damga yoksa /result
+  `kanonik-bilinmiyor` yazar (`guncel` değil) ve 30 dk'da bir uyarır. Doğrulama düşerse bayrak KALIR + ntfy `bekci` (sapma 10 dk sürerse,
   saatte en çok 1). ProBook runner'ı damgayı okur: yerel kanonik damgadan farklıysa yeni iş ALMAZ ve
   /result'a `kanonik-sapma` yazar (`guncel` değil). UYARI: ProBook'a ssh ulaşılamazsa bayrak YAZILAMAZ;
   tek koruma damga (yalnız yarım aktarımda devreye girer) — erişilemezlik bildirimle görünür kılınır.
