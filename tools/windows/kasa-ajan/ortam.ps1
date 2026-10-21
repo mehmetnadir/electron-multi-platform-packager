@@ -24,7 +24,7 @@ $env:EMPP_SAYFA_WEBP = 'windows'
 $env:EMPP_ARSIV_MERDIVEN = '1'
 $env:KABUL_CDP = '1'; $env:KABUL_K4 = '1'; $env:KABUL_SET_TUM = '1'
 $env:EMPP_RUNNER_WINDOWS = '1'
-$env:EMPP_WIN_KANONIK_ESITLE = '1'   # 21.10: her Windows üretiminden önce motor kanoniği CDN'den (kanonik-esitle.js); doğrulanamazsa üretim durur
+# EMPP_WIN_KANONIK_ESITLE: KAPALI (21.10 inceleme E2) — indirilen motor imzalı manifestle doğrulanana kadar açılmaz.
 $env:EMPP_WIN_KASA_YEREL = '1'
 $env:EMPP_BASLIKSIZ_KABUL = '1'
 $env:EMPP_BASLIKSIZ_KABUL_PLATFORMLAR = 'macos,android'

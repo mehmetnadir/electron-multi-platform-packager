@@ -135,7 +135,7 @@ test('runner: eşitleme Windows planında, KAYNAKTAN ve hazır kısa devreden Ö
   assert.match(blok, /return \{ ertelendi: true, sebep \}/);
 });
 
-test('kasa ortam.ps1 eşitlemeyi AÇAR', () => {
+test('kasa ortam.ps1 eşitlemeyi AÇMAZ (E2: imzalı manifest doğrulaması gelene kadar)', () => {
   const s = fs.readFileSync(path.join(__dirname, '..', '..', 'tools/windows/kasa-ajan/ortam.ps1'), 'utf8');
-  assert.match(s, /\$env:EMPP_WIN_KANONIK_ESITLE = '1'/);
+  assert.doesNotMatch(s, /^\s*\$env:EMPP_WIN_KANONIK_ESITLE\s*=/m);
 });
