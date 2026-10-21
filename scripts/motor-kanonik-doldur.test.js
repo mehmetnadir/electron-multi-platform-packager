@@ -172,14 +172,14 @@ test('ana: geriye giden yeni kanonik YAZILMAZ — mevcut kanonik ve dosyalar ayn
 const crypto = require('crypto');
 const { teslimDogrula } = require('./motor-kanonik-doldur');
 
-async function teslimKur(tmp, { sha256 = true, md5 = true, bozMd5 = false, listeEksik = false } = {}) {
+async function teslimKur(tmp, { sha256 = true, md5 = true, bozMd5 = false, listeEksik = false, tekBosluk = false } = {}) {
   const t = path.join(tmp, 'teslim');
   await fs.ensureDir(t);
   const dosyalar = { [M.MOTOR_DOSYA_ADI]: KANCALI, [ESLIK_AD]: ESLIK };
   for (const [ad, icerik] of Object.entries(dosyalar)) await fs.writeFile(path.join(t, ad), icerik);
   const satirlar = (algo) => Object.entries(dosyalar)
     .filter(([ad]) => !(listeEksik && ad === ESLIK_AD))
-    .map(([ad, icerik]) => `${crypto.createHash(algo).update(icerik).digest('hex')}  ${ad}`).join('\n');
+    .map(([ad, icerik]) => `${crypto.createHash(algo).update(icerik).digest('hex')}${tekBosluk ? ' ' : '  '}${ad}`).join('\n');
   if (sha256) await fs.writeFile(path.join(t, 'SHA256SUMS'), `${satirlar('sha256')}\n`);
   if (md5) {
     const s = satirlar('md5');
@@ -225,4 +225,19 @@ test('--teslim: bozuk MD5SUMS, eksik SHA256SUMS, listelenmemiş eşlik ve bayrak
     assert.throws(() => teslimDogrula(t), /SHA256SUMS tutmuyor/);
     assert.throws(() => teslimDogrula(path.join(a.tmp, 'yok')), /teslim klasörü yok/);
   } finally { await fs.remove(a.tmp); }
+});
+
+test('--teslim: tek boşluklu özet satırları (Etkinlik teslimi biçimi) okunur; tek boşlukla bozuk hash yine reddedilir', async () => {
+  const a = await alan();
+  try {
+    const t = await teslimKur(a.tmp, { tekBosluk: true });
+    const g = ana(['--teslim', t, '--hedef', a.hedef, '--surum', '2026.10.21.2']);
+    assert.equal(g.surum, '2026.10.21.2');
+    assert.equal((await M.kanonikYukle(path.join(a.hedef, 'kanonik.json'))).kancali, true);
+  } finally { await fs.remove(a.tmp); }
+  const b = await alan();
+  try {
+    const t = await teslimKur(b.tmp, { tekBosluk: true, bozMd5: true });
+    assert.throws(() => teslimDogrula(t), /MD5SUMS tutmuyor/);
+  } finally { await fs.remove(b.tmp); }
 });

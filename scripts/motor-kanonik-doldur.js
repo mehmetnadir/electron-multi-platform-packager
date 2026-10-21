@@ -139,7 +139,7 @@ function eslikKaynagi({ al, kaynak, indirFn, gecici }) {
  * Teslim klasöründeki özet dosyalarını doğrular. `SHA256SUMS` ZORUNLU; `MD5SUMS` varsa o da tutmalı.
  * Hedef dosyalar (43e23 + eşlik) her özet dosyasında listelenmeli; özet dosyasındaki VAR olan her
  * dosya da tutmalı (bir başka dosyanın bozuk olması teslimi şüpheli yapar). Satır biçimi:
- * `<hex>  <yol>` ya da `<hex> *<yol>`; yol teslim klasörüne göre.
+ * `<hex>  <yol>`, `<hex> *<yol>` ya da tek boşluklu `<hex> <yol>` (Etkinlik teslimi); yol teslim klasörüne göre.
  * @returns {{kaynak:string, eslik:string}} doğrulanmış yollar
  */
 function teslimDogrula(dizin) {
@@ -157,7 +157,8 @@ function teslimDogrula(dizin) {
     }
     const kayitli = new Map();
     for (const satir of fs.readFileSync(yol, 'utf8').split(/\r?\n/)) {
-      const m = satir.match(/^([0-9a-fA-F]{32,64}) [ *](.+)$/);
+      // GNU: `<hex>  <yol>` (iki boşluk) ya da `<hex> *<yol>`; BSD/Etkinlik: `<hex> <yol>` (tek boşluk).
+      const m = satir.match(/^([0-9a-fA-F]{32,64})(?: \*| {1,2})(\S.*)$/);
       if (m) kayitli.set(path.normalize(m[2]), m[1].toLowerCase());
     }
     for (const ad of hedefler) {
