@@ -35,7 +35,8 @@ function asarCikar(asarYolu, eslikAdlari = []) {
   const gerekli = liste.filter((p) => !p.startsWith('node_modules/') && (
     p.endsWith(`/${M.MOTOR_DOSYA_ADI}`) || p === M.MOTOR_DOSYA_ADI || p === 'paket.json'
     || eslikMi(p)
-    || /^(book\d+\/)?index\.html$/.test(p) || /^(book\d+\/)?[0-9a-f]{20}\.[^/]+\.js$/.test(p)));
+    || p === 'app.config.js' || p === 'classlibraries/ImWin32.dll' // A1 düzeni: a1Durumu bunları yoklar
+    || /^(book\d+\/|kapak\/)?index\.html$/.test(p) || /^(book\d+\/)?[0-9a-f]{20}\.[^/]+\.js$/.test(p)));
   // core/ varlıkları yalnız VARLIK için yoklanır (kabukKapisi eksikCekirdek) — içerik çıkarılmaz,
   // boş yer tutucu yazılır (637 KB'lık svg'yi kopyalamaya gerek yok).
   for (const p of liste.filter((x) => /^(book\d+\/)?core\/.+\.[a-z0-9]+$/i.test(x))) {
