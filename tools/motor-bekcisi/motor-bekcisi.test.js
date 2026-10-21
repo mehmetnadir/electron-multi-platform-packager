@@ -79,6 +79,14 @@ test('guncellemeSql: sha12 korumalı, sha başına tek cümle; biçimsiz girdi S
   ]);
 });
 
+test('D7: yalnız tamamlanmış (status=completed) silinmemiş satırlar okunur; okuma koşucuya bu SQL ile gider', () => {
+  assert.match(B.OKU_SQL, /WHERE deleted_at IS NULL AND status = 'completed' AND motor_sha12 IS NOT NULL$/);
+  const k = sahteKanonik();
+  const okunan = [];
+  B.calistir([], { env: { EMPP_MOTOR_KANONIK: k.yol }, sql: (q) => { okunan.push(q); return tsv([]); } });
+  assert.deepEqual(okunan, [B.OKU_SQL]);
+});
+
 test('tsvAyristir: başlık + NULL', () => {
   assert.deepEqual(B.tsvAyristir('a\tb\n1\tNULL\n'), [{ a: '1', b: null }]);
   assert.deepEqual(B.tsvAyristir(''), []);

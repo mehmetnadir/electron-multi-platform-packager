@@ -28,7 +28,7 @@ const SHA12 = /^[0-9a-f]{12}$/;
 /** Bekçinin yazabildiği / üzerine yazabildiği durumlar (E1). Ötekiler üreticinindir. */
 const KENDI = new Set(['guncel', 'eski']);
 const OKU_SQL = 'SELECT id, book_id, platform, motor_sha12, motor_durum FROM pipeline_platform_summaries '
-  + 'WHERE deleted_at IS NULL AND motor_sha12 IS NOT NULL';
+  + "WHERE deleted_at IS NULL AND status = 'completed' AND motor_sha12 IS NOT NULL";
 
 /** TSV (ilk satır başlık) → nesne listesi. `NULL` → null. */
 function tsvAyristir(metin) {
