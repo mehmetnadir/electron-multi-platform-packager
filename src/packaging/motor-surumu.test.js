@@ -566,3 +566,21 @@ test('TEK KANONİK (K155): kancalı kanonik varken kaynaktaki kancalı ve kancas
     } finally { await fs.remove(a.tmp); }
   }
 });
+
+test('paketJsonaDamgaYaz: yazım ATOMİK (geçici ad + rename) — yarım paket.json hiçbir okuyucuya görünmez, iz kalmaz', async () => {
+  const kok = await fs.mkdtemp(path.join(os.tmpdir(), 'motor-pj-atomik-'));
+  const hedef = path.join(kok, 'paket.json');
+  await fs.writeFile(hedef, JSON.stringify({ eski: 1 }));
+  const yazilan = [];
+  const orijinal = fs.writeFile;
+  fs.writeFile = async (yol, ...a) => { yazilan.push(String(yol)); return orijinal.call(fs, yol, ...a); };
+  try {
+    await M.paketJsonaDamgaYaz(kok, { durum: 'guncel', sha12: 'a'.repeat(12) });
+  } finally { fs.writeFile = orijinal; }
+  assert.ok(yazilan.length > 0 && yazilan.every((y) => y !== hedef), `nihai ada doğrudan yazılmamalı: ${yazilan}`);
+  const j = JSON.parse(await fs.readFile(hedef, 'utf8'));
+  assert.equal(j.eski, 1, 'diğer alanlar korunur');
+  assert.equal(j.motorSurumu.durum, 'guncel');
+  assert.deepEqual((await fs.readdir(kok)).sort(), ['paket.json'], 'geçici dosya kalmadı');
+  await fs.remove(kok);
+});

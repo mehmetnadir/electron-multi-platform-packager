@@ -467,7 +467,15 @@ async function paketJsonaDamgaYaz(kokDizin, damga) {
   let govde = {};
   try { govde = JSON.parse(await fs.readFile(hedef, 'utf8')); } catch { govde = {}; }
   const yeni = paketJsonDamgasi(govde, damga);
-  await fs.writeFile(hedef, `${JSON.stringify(yeni, null, 2)}\n`, 'utf8');
+  // Atomik: geçici ad + rename (kesilen yazım yarım paket.json bırakmaz; eşzamanlı okuyucu ya eskiyi ya yeniyi görür).
+  const gecici = `${hedef}.tmp-${process.pid}-${Date.now()}`;
+  try {
+    await fs.writeFile(gecici, `${JSON.stringify(yeni, null, 2)}\n`, 'utf8');
+    await fs.rename(gecici, hedef);
+  } catch (e) {
+    await fs.remove(gecici).catch(() => {});
+    throw e;
+  }
   return yeni;
 }
 

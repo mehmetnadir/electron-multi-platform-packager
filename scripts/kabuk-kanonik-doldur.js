@@ -130,8 +130,12 @@ async function ana(argv) {
   const manifest = { surum: bulunanSurum, main: js, mainCss: css, kaynak: url,
     zaman: new Date().toISOString(), dosyalar, cekirdek };
   await fs.writeFile(path.join(dizin, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-  await fs.writeFile(path.join(hedefKok, 'kanonik.json'),
+  // kanonik.json ATOMİK (geçici ad + rename): kesilen yazım yarım JSON bırakmaz; eşleyici/okuyucu ya eskiyi ya yeniyi görür.
+  const kanonikYol = path.join(hedefKok, 'kanonik.json');
+  const kanonikGecici = `${kanonikYol}.tmp-${process.pid}`;
+  await fs.writeFile(kanonikGecici,
     `${JSON.stringify({ surum: bulunanSurum, dizin: path.basename(dizin), kaynak: url, zaman: manifest.zaman }, null, 2)}\n`);
+  await fs.rename(kanonikGecici, kanonikYol);
   console.log(`kanonik kabuk: ${bulunanSurum} (${dosyalar.length} dosya, main ${js}) → ${dizin}`);
   return manifest;
 }
@@ -140,4 +144,4 @@ if (require.main === module) {
   ana(process.argv.slice(2)).catch((e) => { console.error(`HATA: ${e.message}`); process.exit(1); });
 }
 
-module.exports = { mainAdlari, parcaAdlari, cekirdekBasvurulari, EK_BETIKLER };
+module.exports = { mainAdlari, parcaAdlari, cekirdekBasvurulari, EK_BETIKLER, ana };
