@@ -409,6 +409,45 @@ test('link: eksik kitap YOK, yalnız link var → menüye girer; eski kitaplar b
   assert.equal(dosyaMd5(o.zip), once);
 });
 
+// 21.10 (45550 r2-2.25.7 kırmızısı): Swift kabuğu link kartını set-menu.json'a `icerikTuru: "link"`
+// kaydı olarak yazar. Ek o kaydı SİLMEMELİ; yoksa sonraki kabuk tazelemesi Worksheet kartını düşürür.
+const SWIFT_LINK = Object.freeze({
+  ad: 'Worksheet', assetId: '',
+  baglanti: 'https://download.ydspublishing.com/worksheets/grade-8-worksheets/',
+  dugmeGorseliVarMi: false, grup: '', icerikTuru: 'link', id: 'BDD8D794-02E6-4A83-9952-B7D951F32CF4',
+  kapak: '', kapakVarMi: false, klasor: 'link5', klasorElleYazildi: true,
+});
+const linkliTanim = (kayit) => ({
+  degistir: (k) => {
+    const y = path.join(k, 'set-menu.json');
+    const tn = JSON.parse(fs.readFileSync(y, 'utf8'));
+    fs.writeFileSync(y, `${JSON.stringify({ ...tn, kitaplar: [...tn.kitaplar, kayit] }, null, 2)}\n`);
+  },
+});
+
+test('link: tanımda ZATEN olan link kartı (Swift icerikTuru:link) korunur — set-menu.json bayt-aynı', async () => {
+  const o = ortam(linkliTanim(SWIFT_LINK));
+  const tanimMi = (ad) => ad === 'set-menu.json';
+  const once = girdiMd5(o.zip, tanimMi);
+  const r = await E.setUyelikEki({ ...o.ortak, liste: LINKLI_LISTE });
+  assert.equal(r.sonuc, 'UYGULANDI', JSON.stringify(r));
+  const a = ayarlar(o.zip);
+  assert.equal(a.yama.books.link5.type, 'link');
+  assert.deepEqual(a.tanim.kitaplar.find((k) => k.klasor === 'link5'), SWIFT_LINK);
+  assert.deepEqual(girdiMd5(o.zip, tanimMi), once, 'set-menu.json yazılmadı');
+});
+
+test('link: tanımdaki link kartının adresi listede değişince baglanti güncellenir, kimlik korunur', async () => {
+  const eskiAdres = 'https://download.ydspublishing.com/worksheets/grade-7-worksheets/';
+  const o = ortam(linkliTanim({ ...SWIFT_LINK, baglanti: eskiAdres }));
+  const r = await E.setUyelikEki({ ...o.ortak, liste: LINKLI_LISTE });
+  assert.equal(r.sonuc, 'UYGULANDI', JSON.stringify(r));
+  const k = ayarlar(o.zip).tanim.kitaplar;
+  assert.deepEqual(k.find((x) => x.klasor === 'link5'), SWIFT_LINK);
+  assert.equal(k.filter((x) => x.klasor === 'link5').length, 1);
+  assert.equal(k[k.length - 1].klasor, 'link5', 'liste sırası');
+});
+
 test('link: http(s) olmayan adres (javascript:) menüye GİRMEZ', async () => {
   const o = ortam();
   const once = dosyaMd5(o.zip);
@@ -445,6 +484,25 @@ test('link kapısı: menüde link yok ya da yama bloğu yok → RED', () => {
     },
   });
   assert.ok(ihlal2.some((s) => /menü linki link5/.test(s)), ihlal2.join('|'));
+});
+
+test('D5: kapı set-menu.json kayıt kaybını ihlal sayar (link kartı düşerse RED) [GERİLEME]', () => {
+  const tanim = (kl) => JSON.stringify({ kitaplar: kl.map((k) => ({ klasor: k, ad: k })) });
+  const base = { once: new Map(), sonra: new Map(), eklenen: [], beklenenSira: [], beklenenAd: {},
+    menuMetinleri: { yama: null, ayar: null } };
+  const kayip = E.kapiDenetle({ ...base, tanim: { once: tanim(['book1', 'link6']), sonra: tanim(['book1']) } });
+  assert.deepEqual(kayip, ['set-menu.json: kayıt kayboldu: link6']);
+  assert.deepEqual(E.kapiDenetle({ ...base, tanim: { once: tanim(['book1']), sonra: tanim(['book1', 'book2']) } }), [],
+    'ekleme serbest');
+  assert.deepEqual(E.kapiDenetle({ ...base, tanim: { once: tanim(['book1']), sonra: '{}' } }),
+    ['set-menu.json: kitaplar dizisi yok (sonra)']);
+  assert.match(E.kapiDenetle({ ...base, tanim: { once: tanim(['book1']), sonra: '{' } })[0], /\(sonra\) okunamadı/);
+  assert.deepEqual(E.kapiDenetle({ ...base, tanim: { once: null, sonra: tanim([]) } }), [], 'önce tanım yoksa denetim yok');
+  assert.deepEqual(E.kapiDenetle({ ...base, tanim: { once: tanim(['book1']), sonra: null } }),
+    ['set-menu.json: kayıt kayboldu: book1']);
+  // Bağlantı: gerçek yazım kapısı önce/sonra tanımını geçirir.
+  const kaynak = fs.readFileSync(path.join(__dirname, 'set-uyelik-ek.js'), 'utf8');
+  assert.match(kaynak, /const ihlal = kapiDenetle\(\{[\s\S]*?tanim: \{ once: metinAl\(o\.zip, dizin, TANIM\), sonra: metinAl\(aday, sonra, TANIM\) \},[\s\S]*?\}\);/);
 });
 
 // Gerçek 45550 (Shall We 6) arşiv build'i — yoksa atlanır. Yalnız menü dosyaları okunur.

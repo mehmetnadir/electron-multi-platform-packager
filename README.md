@@ -148,7 +148,7 @@ The application will open with a modern web interface where you can:
 npm start
 
 # Access via browser
-open http://localhost:3000
+open http://localhost:3001
 ```
 
 ### Development Mode
@@ -193,8 +193,8 @@ Create a `.env` file in the root directory:
 # Optional: Custom configuration directory
 CONFIG_DIR=/path/to/config
 
-# Optional: Server port (default: 3000)
-PORT=3000
+# Optional: Server port (default: 3001; 3000 is forbidden on this machine — the server exits)
+PORT=3001
 
 # Optional: Enable debug logging
 DEBUG=true

@@ -344,9 +344,15 @@ function webzYaz(t, sirali) {
     const tn = JSON.parse(t.tanim);
     if (!Array.isArray(tn.kitaplar)) throw new Error(`${TANIM}: kitaplar dizisi yok`);
     const eski = new Map(tn.kitaplar.filter(Boolean).map((k) => [k.klasor, k]));
-    const kitaplar = Object.entries(books).filter(([, b]) => !(b && b.type === 'link'))
+    // Link kartı tanıma YENİ girmez; tanımda zaten varsa (Swift kabuğu `icerikTuru: "link"` yazar,
+    // 45550 r2-2.25.7) korunur — silinirse sonraki kabuk tazelemesi kartı menüden düşürür (21.10).
+    const kitaplar = Object.entries(books)
+      .filter(([d, b]) => !(b && b.type === 'link') || eski.has(d))
       .map(([d, b]) => {
       const e = eski.get(d);
+      if (e && b && b.type === 'link') {
+        return { ...e, ad: b.title, ...(typeof b.url === 'string' ? { baglanti: b.url } : {}) };
+      }
       if (e) return { ...e, ad: b.title };
       return {
         ad: b.title, assetId: b.assetId, dugmeGorseliVarMi: false, grup: '',
@@ -374,7 +380,7 @@ function menuBooksOku(yamaMetni, ayarMetni) {
  * @returns {string[]} ihlal satırları
  */
 function kapiDenetle({
-  once, sonra, eklenen, beklenenSira, beklenenAd, menuMetinleri, beklenenLink = {},
+  once, sonra, eklenen, beklenenSira, beklenenAd, menuMetinleri, beklenenLink = {}, tanim = {},
 }) {
   const ihlal = [];
   const yeniOnek = eklenen.map((e) => `${e.dizin}/`);
@@ -441,6 +447,26 @@ function kapiDenetle({
       const a = JSON.parse(menuMetinleri.ayar);
       if (typeof a.bookCount === 'number' && a.bookCount !== sira.length) {
         ihlal.push(`bookCount ${a.bookCount} ≠ ${sira.length}`);
+      }
+    }
+  }
+  // set-menu.json kayıt kaybı (inceleme D5; f73f37a dersi: link kartı tanımdan düşüyordu). Dosya
+  // MENU_YOLLARI'nda olduğu için bayt değişimi serbest; ama önceki her `klasor` kaydı kalmalı.
+  if (tanim.once != null) {
+    let eskiK = null;
+    let yeniK = null;
+    try { eskiK = JSON.parse(tanim.once).kitaplar; } catch (e) { ihlal.push(`${TANIM} (önce) okunamadı: ${e.message}`); }
+    if (Array.isArray(eskiK)) {
+      try { yeniK = tanim.sonra == null ? [] : JSON.parse(tanim.sonra).kitaplar; } catch (e) {
+        ihlal.push(`${TANIM} (sonra) okunamadı: ${e.message}`);
+      }
+      if (Array.isArray(yeniK)) {
+        const kalan = new Set(yeniK.filter(Boolean).map((k) => k.klasor));
+        for (const k of eskiK.filter(Boolean)) {
+          if (!kalan.has(k.klasor)) ihlal.push(`${TANIM}: kayıt kayboldu: ${k.klasor}`);
+        }
+      } else if (yeniK !== null) {
+        ihlal.push(`${TANIM}: kitaplar dizisi yok (sonra)`);
       }
     }
   }
@@ -724,6 +750,7 @@ async function setUyelikEki(o) {
         once: dizin, sonra, eklenen, beklenenSira: sirali.map((s) => s.dizin), beklenenAd,
         beklenenLink,
         menuMetinleri: { yama: metinAl(aday, sonra, YAMA), ayar: metinAl(aday, sonra, AYAR) },
+        tanim: { once: metinAl(o.zip, dizin, TANIM), sonra: metinAl(aday, sonra, TANIM) },
       });
       if (ihlal.length) throw new Error(`kapı RED (${ihlal.length}; ilk: ${ihlal[0]})`);
       await fsp.rename(aday, o.zip);

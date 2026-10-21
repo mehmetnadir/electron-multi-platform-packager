@@ -1,3 +1,6 @@
+// PORT KAPISI (21.10): her require'dan ÖNCE. PORT yoksa 3001; PORT=3000 → "port 3000 yasak",
+// çıkış 1 (yasak portta süpürme/dinleme başlamaz). Ayrıntı: ./port-kapisi.js
+const PORT = require('./port-kapisi').portCozVeyaCik(process.env);
 const express = require('express');
 const cors = require('cors');
 const multer = require('multer');
@@ -48,7 +51,7 @@ const io = socketIo(server, {
   }
 });
 
-const PORT = process.env.PORT || 3000;
+// PORT dosyanın başında çözülür (port-kapisi.js): yoksa 3001, 3000 yasak → çıkış 1.
 
 // Middleware
 app.use(cors());

@@ -65,6 +65,9 @@ const KRITIK_MODULLER = [
   // A1 okuyucu kabuğu: paketleyici 65db3fa'da bayat kalıp Ş1 düzeltmesini taşımadı (06.10).
   'src/packaging/okuyucu-kabugu.js',
   'src/packaging/a1-duzen.js',
+  // motor-surumu.js (inceleme D4, 21.10): kanonik motor + eşlik kararının tek kaynağı (paketleyici,
+  // runner, kanonik-esitle, motor bekçisi). Bayat kopya eski motorla paket üretir.
+  'src/packaging/motor-surumu.js',
 ];
 
 /** sha256'nın ilk 12 hane'si; string olmayan girdi için `null` (asla fırlatmaz). */
@@ -143,6 +146,28 @@ function bellekKaynaklari(mutlakYol, cache) {
 }
 
 /**
+ * Fonksiyon kaynağı, yüklü modülün DOĞRUDAN require ettiği (`module.children`) bir dosyanın
+ * şu anki disk metninde geçiyor mu? Okunan metin `bellek` haritasında tutulur (çağrı başına
+ * bir okuma). Ölçülemeyen her şey `false` — şüphede bayat.
+ */
+function cocuktaVarMi(mutlakYol, cache, kaynak, oku, bellek) {
+  try {
+    const cocuklar = cache[mutlakYol] && cache[mutlakYol].children;
+    if (!Array.isArray(cocuklar)) return false;
+    for (const c of cocuklar) {
+      const dosya = c && c.filename;
+      if (typeof dosya !== 'string' || dosya === mutlakYol) continue;
+      if (!bellek.has(dosya)) bellek.set(dosya, dosyaIcerigi(dosya, oku));
+      const metin = bellek.get(dosya);
+      if (typeof metin === 'string' && metin.includes(kaynak)) return true;
+    }
+  } catch (hata) {
+    return false;
+  }
+  return false;
+}
+
+/**
  * Kritik modüllerin bellek ↔ disk durumu.
  *
  * @returns {{moduller: Object, diskHash: Object, bayatMi: boolean, bayatSebepleri: string[]}}
@@ -176,6 +201,7 @@ function modulDurumu(secenekler = {}) {
   for (const rel of liste) {
     tumDiskMetinleri[rel] = dosyaIcerigi(path.join(kok, rel), oku);
   }
+  const cocukMetinleri = new Map();
 
   for (const rel of liste) {
     const mutlak = path.join(kok, rel);
@@ -218,6 +244,11 @@ function modulDurumu(secenekler = {}) {
         }
       }
       if (baskaModuldeVar) continue;
+      // İzlenmeyen bir modülden yeniden dışa vurum (21.10: okuyucu-kabugu.js →
+      // motor-surumu.js `tekEksizAnaAd`; bekçi 06.10'dan beri taze süreçte bile "bayat"
+      // diyordu). Modülün DOĞRUDAN require ettiği dosyaların ŞU ANKİ disk metni de aranır;
+      // o dosya da eskiyse kaynak orada da yoktur → yine bayat.
+      if (cocuktaVarMi(mutlak, cache, kaynak, oku, cocukMetinleri)) continue;
       olcumSebepleri.push(`${rel}: bellekteki fonksiyon kaynağı diskte yok`);
       break;
     }

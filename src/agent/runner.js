@@ -62,6 +62,7 @@ const {
 } = require('./serit-secimi');
 const { hataOzeti } = require('./hata-ozeti');
 const windowsSerit = require('./windows-serit');
+const kanonikEsitle = require('./kanonik-esitle');
 const { ikiliKomutu } = require('./bildir-ikili');
 const windowsKasaKabul = require('./windows-kasa-kabul');
 const windowsHazir = require('./windows-hazir');
@@ -2873,6 +2874,26 @@ async function processJob(auth, job) {
     // KAYNAK KARARINDAN SONRA (inceleme 01.10): build yoksa windows işi araç eksikliğiyle failed
     // olmasın, kira bırakılsın.
     const winPlan = packagerPlatform === 'windows' ? windowsSerit.onKosul(job) : null;
+    // KANONİK EŞİTLEME (21.10, kanonik-esitle.js): kasa her Windows üretiminden ÖNCE motor + eşliği
+    // CDN'den kanonik yazar (EMPP_WIN_KANONIK_ESITLE=1). Doğrulanamazsa üretim DURUR, kira bırakılır,
+    // failed YAZILMAZ — eski motorla paket çıkmaz. Hazır kayıt bayat kontrolü de taze kanoniği görür.
+    if (winPlan) {
+      const ke = await kanonikEsitle.esitle({ ayar: kanonikEsitle.ayarlar(process.env), log });
+      if (ke.durum === 'dogrulanamadi') {
+        currentJob = null;
+        const sebep = `[kanonik] kanonik doğrulanamadı: ${ke.sebep}`;
+        const birakildi = await releaseJob(auth, job, sebep);
+        warn(`${job.bookId} windows üretimi DURDU: ${sebep} — failed YAZILMADI, `
+          + (birakildi ? 'kira BIRAKILDI' : 'kira bırakılamadı (süre dolunca kuyruğa döner)'));
+        // O1: görünür bildirim, gerekçe türü başına 24 sa'da bir (her iş için değil).
+        if (kanonikEsitle.bildirimGerekirMi(ke.tur)) {
+          bildirGonder({ basarili: false, bookId: job.bookId, bookTitle: job.bookTitle, platform: 'windows',
+            ayrinti: `kanonik doğrulanamadı (${ke.tur || 'bilinmiyor'}): ${ke.sebep} — Windows üretimi durdu` });
+        }
+        return { ertelendi: true, sebep };
+      }
+      if (ke.durum !== 'kapali') log(`kanonik eşitleme: ${ke.durum} (${ke.sha12} = merkez ${ke.merkezSha12}, ${ke.gYayin})`);
+    }
     // HAZIR KUYRUK KISA DEVRESİ (§2a, 02.10): aynı kitap + sürüm zaten "imza bekliyor"sa YENİDEN
     // ÜRETİLMEZ — yuva açıksa o paket imzalanıp yayınlanır, kapalıysa iş yine imza-bekliyor bildirilir.
     // BAYAT KONTROLÜ (04.10, 72378/72379): hazır kayıt (a) sunucunun geçerli kaynağından eski kaynaktan ya da
