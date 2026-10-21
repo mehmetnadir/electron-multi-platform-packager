@@ -152,6 +152,23 @@ Set seçildiğinde setteki kitapların verisi İmpark'tan çekilir; Üretim Masa
 Build zip'in **son 2 sürümü** R2'de saklanır (geri dönüş + Web-Z v2 kaynağı; book-update sözleşmesi "Kaynak arşivi").
 Aktivasyon: çevrimdışı pakette `imKeys.dll` / İmpark DB anahtar kanalı olduğu gibi kalır (ezilmez).
 
+## Motor kanonik eşitleme (kasa) — 21.10, bayrak KAPALI (ikinci inceleme bekliyor)
+Geçiş sırası (tek yön):
+
+```
+merkez (Mac ~/.empp-agent/motor/kanonik.json, scripts/motor-kanonik-doldur.js)
+  → G yayını (72378 LL2: imzalı manifest kabuk[] = merkez motor 43e23… + eşlik 2b111…)
+  → kasa (her Windows üretiminden önce src/agent/kanonik-esitle.js)
+```
+
+| Adım | Kural |
+|---|---|
+| Merkez değişti | Önce G yayını. Yayın yoksa kasa önceki merkezi yazar; Mac motor bekçisi (`tools/motor-bekcisi`) o paketleri `eski` işaretler. |
+| Kasa doğrular | `manifest.json` + `.sig` (ed25519, `EMPP_GUNCELLEME_ACIK_ANAHTAR`), set = taban seti, `kabuk[]` sha256 = indirilen bayt. Sonuç kanoniği imzalı yayının sha12'leriyle (merkez) kıyaslanır. |
+| Tutmazsa | `dogrulanamadi` (tür: ayar · cdn · imza · uyusmazlik · doldur), üretim durur, kira bırakılır, `failed` yok; bildirim tür başına 24 sa'da bir. |
+| Açma | `EMPP_WIN_KANONIK_ESITLE=1` (`ortam.ps1`). 21.10'dan beri KAPALI; ikinci inceleme sonrası şef açar. |
+| Kasaya giden dosyalar | `src/agent/runner.js`, `src/agent/kanonik-esitle.js`, `src/runtime/kitap-guncelleyici.js`, `scripts/motor-kanonik-doldur.js`, `src/packaging/motor-surumu.js` (+ `.surum`). |
+
 ## Kararlar G1–G6 — Nadir 2026-09-25, uygulandı 2026-09-26
 | # | Karar | Uygulama |
 |---|---|---|

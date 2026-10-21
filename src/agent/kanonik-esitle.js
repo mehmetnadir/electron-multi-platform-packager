@@ -20,6 +20,12 @@
  * anahtar `EMPP_GUNCELLEME_ACIK_ANAHTAR` (G istemcisiyle aynı). Manifest seti tabanla aynı,
  * `kabuk[]`teki `<kitap>/<motor>` ve `<kitap>/<eşlik>` sha256'ları indirilen baytlarla eşit
  * olmalı. Biri tutmazsa `dogrulanamadi` (üretim durur); doldur çağrılmaz.
+ *
+ * GEÇİŞ SIRASI (O3; belge: windows-paketleme-sozlesmesi.md "Motor kanonik eşitleme"): merkez (Mac
+ * `~/.empp-agent/motor/kanonik.json`) → G yayını (72378 imzalı manifest `kabuk[]` = merkez motor +
+ * eşlik) → kasa (bu modül). Kasa Mac'e erişemez; MERKEZ = imzalı G yayını. Sonuç kanoniği bu
+ * yayının bildirdiği sha12'lerle kıyaslanır (`merkezSha12`). Merkez değişip G yayını yapılmadıysa
+ * kasa önceki merkezi yazar; Mac motor bekçisi (`tools/motor-bekcisi`) o paketleri `eski` işaretler.
  */
 const fs = require('fs');
 const os = require('os');
@@ -72,7 +78,8 @@ function manifestDogrula({ manHam, imza, acikAnahtar, setKimligi, kitap, motor, 
       return red(`${yol} sha256 ${sha256(buf).slice(0, 12)} ≠ imzalı manifest ${String(e.sha256).slice(0, 12)}`);
     }
   }
-  return { tamam: true, manifest: man };
+  const sha = (ad) => String(kabuk.find((k) => k && k.yol === `${kitap}/${ad}`).sha256).slice(0, 12);
+  return { tamam: true, manifest: man, merkez: { sha12: sha(M.MOTOR_DOSYA_ADI), eslikSha12: sha(ESLIK_AD) } };
 }
 
 const sha12 = (b) => crypto.createHash('sha256').update(b).digest('hex').slice(0, 12);
@@ -136,9 +143,14 @@ async function esitle({ ayar = ayarlar(), getir = varsayilanGetir, doldur = vars
   const md = manifestDogrula({ manHam, imza, acikAnahtar: ayar.acikAnahtar, setKimligi: tc.setKimligi,
     kitap: tc.kitap, motor, eslik });
   if (!md.tamam) return { durum: 'dogrulanamadi', tur: md.tur, sebep: `imzalı manifest: ${md.sebep}` };
+  // Merkez = imzalı G yayınının bildirdiği çift (O3). Kıyaslar indirilen bayta değil buna yapılır.
+  const merkez = md.merkez;
+  const gYayin = `G ${tc.setKimligi} ${md.manifest.surum}`;
   const ms = sha12(motor);
   const es = sha12(eslik);
-  if (esitMi(M.kanonikDogrulaEsz(ayar.kanonikYol), ms, es)) return { durum: 'guncel', sha12: ms };
+  if (esitMi(M.kanonikDogrulaEsz(ayar.kanonikYol), merkez.sha12, merkez.eslikSha12)) {
+    return { durum: 'guncel', sha12: ms, merkezSha12: merkez.sha12, gYayin };
+  }
   let surum;
   try {
     surum = require('../../scripts/motor-kanonik-doldur').surumUret(simdi(), ms, hamKanonik(ayar.kanonikYol));
@@ -163,10 +175,11 @@ async function esitle({ ayar = ayarlar(), getir = varsayilanGetir, doldur = vars
   }
   const son = M.kanonikDogrulaEsz(ayar.kanonikYol);
   if (!son) return { durum: 'dogrulanamadi', tur: 'doldur', sebep: 'yazılan kanonik doğrulanmadı' };
-  if (!esitMi(son, ms, es)) {
-    return { durum: 'dogrulanamadi', tur: 'uyusmazlik', sebep: `kanonik ${son.sha12} ≠ CDN ${ms}/${es} (indirme arasında değişti?)` };
+  if (!esitMi(son, merkez.sha12, merkez.eslikSha12)) {
+    return { durum: 'dogrulanamadi', tur: 'uyusmazlik',
+      sebep: `kanonik ${son.sha12} ≠ merkez ${merkez.sha12}/${merkez.eslikSha12} (${gYayin}; CDN ${ms}/${es})` };
   }
-  return { durum: 'esitlendi', sha12: ms, surum };
+  return { durum: 'esitlendi', sha12: ms, merkezSha12: merkez.sha12, gYayin, surum };
 }
 
 const BILDIRIM_SOGUMA_MS = 24 * 3600 * 1000;

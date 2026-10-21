@@ -2892,7 +2892,7 @@ async function processJob(auth, job) {
         }
         return { ertelendi: true, sebep };
       }
-      if (ke.durum !== 'kapali') log(`kanonik eşitleme: ${ke.durum} (${ke.sha12})`);
+      if (ke.durum !== 'kapali') log(`kanonik eşitleme: ${ke.durum} (${ke.sha12} = merkez ${ke.merkezSha12}, ${ke.gYayin})`);
     }
     // HAZIR KUYRUK KISA DEVRESİ (§2a, 02.10): aynı kitap + sürüm zaten "imza bekliyor"sa YENİDEN
     // ÜRETİLMEZ — yuva açıksa o paket imzalanıp yayınlanır, kapalıysa iş yine imza-bekliyor bildirilir.

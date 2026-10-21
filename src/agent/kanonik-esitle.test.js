@@ -131,7 +131,7 @@ test('yerel kanonik CDN çiftiyle aynı → "guncel", doldur çağrılmaz', asyn
   const o = ortam({ eski: false });
   kanonikYaz(o.d, MOTOR, ESLIK, '2026.10.21.3');
   const r = await K.esitle({ ayar: o.ayar, getir: cdn(CDN), doldur: () => assert.fail('doldur') });
-  assert.deepEqual(r, { durum: 'guncel', sha12: sha12(MOTOR) });
+  assert.deepEqual(r, { durum: 'guncel', sha12: sha12(MOTOR), merkezSha12: sha12(MOTOR), gYayin: 'G 72378 2.0.20' });
 });
 
 test('motor aynı ama eşlik farklı → güncel SAYILMAZ, doldur çağrılır', async () => {
@@ -189,7 +189,7 @@ test('doldur "başarılı" ama kanonik değişmedi / farklı motor → "dogrulan
   const o = ortam();
   const r1 = await K.esitle({ ayar: o.ayar, getir: cdn(CDN), doldur: async () => 'yazmadım' });
   assert.equal(r1.durum, 'dogrulanamadi');
-  assert.match(r1.sebep, /≠ CDN/);
+  assert.match(r1.sebep, /≠ merkez [0-9a-f]{12}\/[0-9a-f]{12} \(G 72378 2\.0\.20; CDN /);
   const r2 = await K.esitle({ ayar: o.ayar, getir: cdn(CDN), doldur: async () => { fs.writeFileSync(o.ayar.kanonikYol, '{'); return ''; } });
   assert.equal(r2.durum, 'dogrulanamadi');
   assert.match(r2.sebep, /doğrulanmadı/);
@@ -242,6 +242,21 @@ test('O1: bildirim tür başına 24 sa\'da bir; bozuk durum dosyası sessizlik d
   fs.writeFileSync(yol, '{bozuk');
   assert.equal(K.bildirimGerekirMi('cdn', { simdi: t0 + K.BILDIRIM_SOGUMA_MS + 1, yol }), true, 'bozuk dosya');
   assert.equal(K.BILDIRIM_SOGUMA_MS, 24 * 3600 * 1000);
+});
+
+test('O3: sonuç imzalı merkez yayınıyla kıyaslanır; geçiş sırası belgede', async () => {
+  const o = ortam();
+  const r = await K.esitle({ ayar: o.ayar, getir: cdn(CDN),
+    doldur: async () => { kanonikYaz(o.d, MOTOR, ESLIK, '2026.10.21'); return ''; } });
+  assert.equal(r.durum, 'esitlendi');
+  assert.equal(r.merkezSha12, sha12(MOTOR));
+  assert.equal(r.gYayin, 'G 72378 2.0.20');
+  const md = K.manifestDogrula({ manHam: CDN[`${KOK}/manifest.json`], imza: String(CDN[`${KOK}/manifest.json.sig`]),
+    acikAnahtar: ACIK_B64, setKimligi: '72378', kitap: 'book1', motor: MOTOR, eslik: ESLIK });
+  assert.deepEqual(md.merkez, { sha12: sha12(MOTOR), eslikSha12: sha12(ESLIK) });
+  const belge = fs.readFileSync(path.join(__dirname, '..', '..', '.claude/docs/windows-paketleme-sozlesmesi.md'), 'utf8');
+  assert.match(belge, /merkez \(Mac[^\n]*\n\s*→ G yayını[^\n]*\n\s*→ kasa/);
+  assert.match(belge, /src\/runtime\/kitap-guncelleyici\.js/, 'kasaya giden dosyalar listesinde E2 bağımlılığı');
 });
 
 test('kasa ortam.ps1 eşitlemeyi AÇMAZ (E2: imzalı manifest doğrulaması gelene kadar)', () => {
