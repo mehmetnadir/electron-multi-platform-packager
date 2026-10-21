@@ -8,7 +8,9 @@
  *
  * Kapsam (Nadir 26.09): kök `index.html`, set bileşimi (kitap ekle/çıkar), her kitabın
  * `bookN/43e23fce2b7009474555a77.js` motoru (+ `bookN/2b111….js` katman motoru, `--katman-motor`,
- * 21.10; Android ucuna YAZILMAZ). Set bileşimi MENÜYÜ de kapsar: `--ekle`/`--cikar`
+ * 21.10; Android ucuna YAZILMAZ) ve kök `empp-fs-shim.js` (`--fs-shim`, 21.10: eski istemcide yeniden
+ * başlat + aynı sayfa köprüsü; YALNIZ Electron ucu, paketleyicinin shim'iyle bayt-aynı ve
+ * `node --check` geçmeli — `fsShimDenetle`). Set bileşimi MENÜYÜ de kapsar: `--ekle`/`--cikar`
  * kurulu paketin menü dosyalarını tutarlı günceller (`menu.js`; taban `--menu-taban` ya da önceki
  * G durumu); menü biçimi tanınmazsa yayın RED. `--menu-kaynak <build.zip|dizin>` kitap kümesi
  * değişmeden menü içeriği (kapak data: URI) değişimini build baytlarıyla yayınlar
@@ -52,6 +54,11 @@ const menuKaynak = require('./menu-kaynak');
 const { androidArsiviUret } = require('../../src/packaging/android-arsiv-uretec');
 // Paketleyicinin alt-kitap fs-shim enjeksiyonu — TEK KAYNAK (bağımlılıksız saf modül).
 const fsShimHtml = require('../../src/packaging/fs-shim-subbook-html');
+/**
+ * Paketleyicinin kök shim'i — TEK KAYNAK: `packagingService.js` bu dosyayı pakete `empp-fs-shim.js`
+ * adıyla BAYT-AYNI kopyalar (`fs.copy`). `--fs-shim` girdisi bununla aynı olmalı.
+ */
+const PAKET_FS_SHIM = path.join(__dirname, '..', '..', 'src', 'platforms', 'common', 'fs-shim.js');
 
 /** `src/packaging/set-kimligi.js` KIMLIK_DESENI ile aynı (sentinel testte kıyaslanır). */
 const KIMLIK_DESENI = /^[A-Za-z0-9._:-]{1,64}$/;
@@ -171,6 +178,7 @@ function argsAyristir(argv) {
     oncekiManifest: null,
     ilk: false,
     index: null,
+    fsShim: null,
     motorlar: {},
     katmanMotorlar: {},
     ekle: {},
@@ -207,6 +215,7 @@ function argsAyristir(argv) {
     else if (b === '--onceki-manifest') a.oncekiManifest = deger();
     else if (b === '--ilk') a.ilk = true;
     else if (b === '--index') a.index = deger();
+    else if (b === '--fs-shim') a.fsShim = deger();
     else if (b === '--motor') {
       const [k, v] = ciftAyir(deger(), b);
       a.motorlar[k] = v;
@@ -287,6 +296,47 @@ function indexDenetle(veri, yol) {
   const bas = veri.subarray(0, 65536).toString('utf8');
   if (!/<html[\s>]|<!doctype html/i.test(bas))
     throw new Error(`index HTML gibi görünmüyor: ${yol}`);
+}
+
+/**
+ * `--fs-shim` kapısı: 1) baytlar paketleyicinin shim'iyle (`PAKET_FS_SHIM`) AYNI — pakette nasıl
+ * duruyorsa birebir; başka JS kök shim olarak yayınlanamaz. 2) `node --check` (CommonJS olarak,
+ * `.cjs` geçici kopya; çalıştırmaz) geçer. Kusur → HATA (yayın yok). `ops.paketShim` yalnız test.
+ */
+function fsShimDenetle(veri, yol, geciciDizin, ops = {}) {
+  const paketYolu = ops.paketShim || PAKET_FS_SHIM;
+  let paket;
+  try {
+    paket = fs.readFileSync(paketYolu);
+  } catch (e) {
+    throw new Error(`paketleyicinin shim'i okunamadı: ${paketYolu}`);
+  }
+  if (!veri.equals(paket)) {
+    throw new Error(
+      `--fs-shim paketleyicinin shim'i değil (sha256 ${sha256(veri).slice(0, 12)} ≠ ` +
+        `${sha256(paket).slice(0, 12)} ${paketYolu}): ${yol}`,
+    );
+  }
+  fs.mkdirSync(geciciDizin, { recursive: true });
+  const gecici = path.join(geciciDizin, `fs-shim-denetim-${process.pid}.cjs`);
+  fs.writeFileSync(gecici, veri);
+  let r;
+  try {
+    r = require('child_process').spawnSync(process.execPath, ['--check', gecici], {
+      encoding: 'utf8',
+      timeout: 30000,
+    });
+  } finally {
+    try {
+      fs.unlinkSync(gecici);
+    } catch (e) {
+      /* geçici kopya yoksa sorun değil */
+    }
+  }
+  if (r.error || r.status !== 0) {
+    const ilk = String(r.stderr || (r.error && r.error.message) || '').split('\n').find((s) => s.trim());
+    throw new Error(`--fs-shim sözdizimi denetimi (node --check) geçmedi: ${ilk || r.status} — ${yol}`);
+  }
 }
 
 /** `.sig` dahil manifest çiftini dosyadan ya da https adresinden getirir; yoksa null. */
@@ -711,6 +761,12 @@ async function yayinla(a, ops = {}) {
     const v = dosyaOku(y, `--katman-motor ${d}`);
     degisiklik.katmanMotorlar[d] = { sha256: sha256(v), boyut: v.length };
     yazilacakKabuk.set(durum.katmanMotorYolu(d), v);
+  }
+  if (a.fsShim) {
+    const v = dosyaOku(a.fsShim, '--fs-shim');
+    fsShimDenetle(v, a.fsShim, geciciDizin, ops);
+    degisiklik.shim = { sha256: sha256(v), boyut: v.length };
+    yazilacakKabuk.set(durum.FS_SHIM_DOSYA_ADI, v);
   }
   const arsivler = new Map();
   for (const [d, y] of Object.entries(a.ekle || {})) {
@@ -1361,6 +1417,8 @@ module.exports = {
   androidEklemeKapisi,
   androidDurumu,
   androidManifesti,
+  fsShimDenetle,
+  PAKET_FS_SHIM,
   MANIFEST_SEMASI,
   KANAL,
   R2_ONEKI,
