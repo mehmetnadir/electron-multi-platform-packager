@@ -486,6 +486,25 @@ test('link kapısı: menüde link yok ya da yama bloğu yok → RED', () => {
   assert.ok(ihlal2.some((s) => /menü linki link5/.test(s)), ihlal2.join('|'));
 });
 
+test('D5: kapı set-menu.json kayıt kaybını ihlal sayar (link kartı düşerse RED) [GERİLEME]', () => {
+  const tanim = (kl) => JSON.stringify({ kitaplar: kl.map((k) => ({ klasor: k, ad: k })) });
+  const base = { once: new Map(), sonra: new Map(), eklenen: [], beklenenSira: [], beklenenAd: {},
+    menuMetinleri: { yama: null, ayar: null } };
+  const kayip = E.kapiDenetle({ ...base, tanim: { once: tanim(['book1', 'link6']), sonra: tanim(['book1']) } });
+  assert.deepEqual(kayip, ['set-menu.json: kayıt kayboldu: link6']);
+  assert.deepEqual(E.kapiDenetle({ ...base, tanim: { once: tanim(['book1']), sonra: tanim(['book1', 'book2']) } }), [],
+    'ekleme serbest');
+  assert.deepEqual(E.kapiDenetle({ ...base, tanim: { once: tanim(['book1']), sonra: '{}' } }),
+    ['set-menu.json: kitaplar dizisi yok (sonra)']);
+  assert.match(E.kapiDenetle({ ...base, tanim: { once: tanim(['book1']), sonra: '{' } })[0], /\(sonra\) okunamadı/);
+  assert.deepEqual(E.kapiDenetle({ ...base, tanim: { once: null, sonra: tanim([]) } }), [], 'önce tanım yoksa denetim yok');
+  assert.deepEqual(E.kapiDenetle({ ...base, tanim: { once: tanim(['book1']), sonra: null } }),
+    ['set-menu.json: kayıt kayboldu: book1']);
+  // Bağlantı: gerçek yazım kapısı önce/sonra tanımını geçirir.
+  const kaynak = fs.readFileSync(path.join(__dirname, 'set-uyelik-ek.js'), 'utf8');
+  assert.match(kaynak, /const ihlal = kapiDenetle\(\{[\s\S]*?tanim: \{ once: metinAl\(o\.zip, dizin, TANIM\), sonra: metinAl\(aday, sonra, TANIM\) \},[\s\S]*?\}\);/);
+});
+
 // Gerçek 45550 (Shall We 6) arşiv build'i — yoksa atlanır. Yalnız menü dosyaları okunur.
 const ARSIV_45550 = path.join(process.env.HOME || '', '.empp-agent/kaynak-arsivi/45550/build.zip');
 test('45550 gerçek build: Worksheet linki menüye girer; Games (book5, Grade-6-Games) bozulmaz',
