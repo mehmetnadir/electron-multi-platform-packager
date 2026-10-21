@@ -27,7 +27,7 @@ test('portCoz: verilen port aynen geçer (3001, 3091 srv21, 3421)', () => {
 });
 
 test('portCoz: 3000 her yazımda yasak ("port 3000 yasak")', () => {
-  for (const ham of ['3000', ' 3000 ', '03000', 3000]) {
+  for (const ham of ['3000', ' 3000 ', '03000', 3000, '3e3', '3000.0', '0xBB8', '+3000', '3E3', '0x0bb8']) {
     assert.throws(() => K.portCoz({ PORT: ham }), /port 3000 yasak/, String(ham));
   }
 });

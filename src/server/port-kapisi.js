@@ -11,12 +11,15 @@
 const YASAK_PORT = 3000;
 const VARSAYILAN_PORT = 3001;
 
-/** env.PORT → dinlenecek port. Boş/yok → 3001. 3000 → fırlatır. Diğer değer aynen geçer. */
+/**
+ * env.PORT → dinlenecek port. Boş/yok → 3001. 3000 → fırlatır — her yazımda (inceleme D1:
+ * `3e3`, `3000.0`, `0xBB8`, `+3000` `Number()` ile 3000'dir). Diğer değer aynen geçer.
+ */
 function portCoz(env) {
   const ham = env && env.PORT != null ? String(env.PORT).trim() : '';
   if (ham === '') return VARSAYILAN_PORT;
   const sayi = /^\d+$/.test(ham) ? Number(ham) : null;
-  if (sayi === YASAK_PORT) {
+  if (Number(ham) === YASAK_PORT) {
     throw new Error(`port ${YASAK_PORT} yasak (PORT=${ham}); ${VARSAYILAN_PORT} ya da üstünü kullan`);
   }
   return sayi === null ? ham : sayi;
