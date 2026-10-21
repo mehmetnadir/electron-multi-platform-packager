@@ -49,7 +49,7 @@ test('esleyiciKur: yalnız macOS + uzak ProBook + kapatılmamışsa kurulur (aks
   assert.equal(kur({}, 'linux'), null, 'ProBook kendisi / Linux: eşitleme yok');
   assert.equal(kur({}, 'test'), null, 'test süreci: ssh yok');
   assert.equal(kur({ PROBOOK_HOST: 'yerel' }), null, 'PROBOOK_HOST=yerel (ProBook ajanı) kendine eşlemez');
-  assert.equal(kur({ EMPP_PROBOOK_KANONIK_ESITLE: '0' }), null, 'acil kapatma');
+  assert.equal(typeof kur({ EMPP_PROBOOK_KANONIK_ESITLE: '0' }), 'function', 'kapalıyken de --kapat tetikleyicisi (aşağıda)');
   assert.equal(kur({}, 'darwin', ''), null);
 });
 
@@ -183,7 +183,92 @@ test('ozeteUygula: kabuk farkı; merkezle aynı motor guncel kalır; diğer duru
   const ozet = { motorSha12: '769fcd46469b', motorDurum: 'guncel' };
   assert.equal(K.ozeteUygula(ozet, null), ozet, 'damga yok (Mac): aynı nesne');
   assert.equal(K.ozeteUygula(null, DAMGA), null);
-  assert.equal(K.ozeteUygula({ motorSha12: null, motorDurum: 'guncel' }, DAMGA).motorDurum, 'guncel', 'sha12 yoksa kıyas yok');
+  assert.equal(K.ozeteUygula({ motorSha12: null, motorDurum: 'guncel' }, DAMGA).motorDurum, 'kanonik-bilinmiyor',
+    'damga var ama pakette sha12 yok → doğrulanamadı: guncel DEĞİL');
   assert.equal(K.ozeteUygula({ motorSha12: '769fcd46469b', motorDurum: 'guncel' }, { motorSha12: null, kabukSurum: '1.13.14' }).motorDurum,
     'guncel', 'damgada motor yoksa kıyas yok');
+});
+
+// ---------------------------------------------------------------------------
+// Bağımsız inceleme (21.10, agy review) — ORTA-6, DÜŞÜK-10, DÜŞÜK-11
+// ---------------------------------------------------------------------------
+
+test('DÜŞÜK-10: EMPP_PROBOOK_KANONIK_ESITLE=0 → eşleme yok ama --kapat saatte bir (kendi bayrağı ProBook\'ta asılı kalmaz)', () => {
+  const s = casusSpawn();
+  let t = 5000;
+  const tetikle = K.esleyiciKur({
+    env: { EMPP_PROBOOK_KANONIK_ESITLE: '0' }, platform: 'darwin', host: 'h', betik: '/b.sh', spawnImpl: s.impl, saat: () => t,
+  });
+  assert.equal(tetikle('nabız'), true, 'ilk nabızda hemen (yeniden başlatma sonrası)');
+  assert.deepEqual(s.cagrilar[0].args, ['/b.sh', '--host', 'h', '--kapat']);
+  t += 59 * 60 * 1000;
+  assert.equal(tetikle('nabız'), false, 'saat dolmadan yok: kapalı eşleyici ProBook\'u yormaz');
+  t += 2 * 60 * 1000;
+  assert.equal(tetikle('nabız'), true);
+  // ProBook kendisi ve Mac dışı yine tamamen kapalı
+  assert.equal(K.esleyiciKur({ env: { EMPP_PROBOOK_KANONIK_ESITLE: '0', PROBOOK_HOST: 'yerel' }, platform: 'darwin', host: 'h', betik: '/b.sh' }), null);
+  assert.equal(K.esleyiciKur({ env: { EMPP_PROBOOK_KANONIK_ESITLE: '0' }, platform: 'linux', host: 'h', betik: '/b.sh' }), null);
+});
+
+test('ORTA-6: ProBook\'ta damga yok/bozuk → guncel yazılmaz, kanonik-bilinmiyor; Mac (damga beklenmez) aynen', () => {
+  const g = { motorSha12: '769fcd46469b', motorDurum: 'guncel', kabukSurum: '1.13.14', kabukDurum: 'guncel' };
+  const c = K.ozeteUygula(g, null, { damgaBeklenir: true });
+  assert.equal(c.motorDurum, 'kanonik-bilinmiyor');
+  assert.equal(c.kabukDurum, 'kanonik-bilinmiyor');
+  assert.equal(c.motorSha12, '769fcd46469b', 'gerçek sha12 korunur');
+  assert.equal(g.motorDurum, 'guncel', 'girdi mutasyona uğramaz');
+  assert.equal(K.BILINMIYOR_DURUMU.length <= 32, true, 'VARCHAR(32)');
+  assert.equal(K.ozeteUygula(g, null), g, 'damga beklenmeyen makine (Mac/srv21): aynı nesne');
+  for (const d of ['eski', 'hata', 'bilinmiyor', null]) {
+    assert.equal(K.ozeteUygula({ motorSha12: 'a', motorDurum: d }, null, { damgaBeklenir: true }).motorDurum, d, `${d} dokunulmaz`);
+  }
+  // damga var ama motor bileşeni yok (merkez motoru bilmiyor) + damga beklenen makine
+  assert.equal(K.ozeteUygula({ motorSha12: '769fcd46469b', motorDurum: 'guncel' }, { motorSha12: null, kabukSurum: '1.13.14' },
+    { damgaBeklenir: true }).motorDurum, 'kanonik-bilinmiyor');
+});
+
+test('ORTA-6: eşlik (2b111) imzası da kıyaslanır — sha12 aynı ama yerel imza damgadan farklıysa kanonik-sapma', () => {
+  const damga = { motorSha12: '937f3eb196e2', motorImza: '937f3eb196e2+aaaaaaaaaaaa', kabukSurum: '1.13.14' };
+  const ozet = { motorSha12: '937f3eb196e2', motorDurum: 'guncel', kabukSurum: '1.13.14', kabukDurum: 'guncel' };
+  assert.equal(K.ozeteUygula(ozet, damga, { yerel: { motorImza: '937f3eb196e2+bbbbbbbbbbbb', kabukSurum: '1.13.14' } }).motorDurum,
+    'kanonik-sapma', 'eşlik katmanı farklı');
+  assert.equal(K.ozeteUygula(ozet, damga, { yerel: { motorImza: '937f3eb196e2+aaaaaaaaaaaa', kabukSurum: '1.13.14' } }).motorDurum, 'guncel');
+  assert.equal(K.ozeteUygula(ozet, damga, { yerel: { motorImza: null, kabukSurum: null } }).motorDurum, 'guncel', 'yerel okunamazsa kıyas yok');
+  assert.equal(K.ozeteUygula(ozet, damga).motorDurum, 'guncel', 'yerel verilmediyse eski davranış');
+});
+
+test('ORTA-6: damgaYokUyarisi — yalnız damga beklenen makinede (PROBOOK_HOST=yerel), 30 dk\'da en çok 1 uyarı', () => {
+  const o = ortam();
+  const uyarilar = [];
+  let t = 0;
+  const izle = K.damgaYokUyarisi({ env: { ...o.env, PROBOOK_HOST: 'yerel' }, saat: () => t, uyar: (m) => uyarilar.push(m) });
+  assert.equal(izle(), true);
+  assert.match(uyarilar[0], /merkez damgası yok/);
+  t += 29 * 60 * 1000;
+  assert.equal(izle(), false);
+  t += 2 * 60 * 1000;
+  assert.equal(izle(), true);
+  assert.equal(uyarilar.length, 2);
+  o.damgaYaz({ motorSha12: o.motorSha, kabukSurum: '1.13.14' });
+  t += 60 * 60 * 1000;
+  assert.equal(izle(), false, 'damga varsa susar');
+  const mac = K.damgaYokUyarisi({ env: { ...o.env }, saat: () => t, uyar: (m) => uyarilar.push(m) });
+  fs.rmSync(o.env.EMPP_MERKEZ_KANONIK_DAMGA);
+  assert.equal(mac(), false, 'Mac / srv21: damga zaten beklenmez');
+});
+
+test('DÜŞÜK-11: damga yokken (Mac/Windows) yerel kanonik HİÇ hesaplanmaz (15 sn\'de bir sha256 yok)', () => {
+  const o = ortam();
+  let hesap = 0;
+  const yerelImpl = (e) => { hesap += 1; return K.yerelDurum(e); };
+  let t = 0;
+  const oku = K.sapmaDurumu({ env: o.env, saat: () => t, yerelImpl });
+  assert.equal(oku(), null);
+  t += 20000;
+  assert.equal(oku(), null);
+  assert.equal(hesap, 0, 'damga yok → yerelDurum çağrılmadı');
+  o.damgaYaz({ motorSha12: 'f'.repeat(12), motorImza: 'f'.repeat(12), kabukSurum: '1.13.14' });
+  t += 20000;
+  assert.equal(oku().motor, true);
+  assert.equal(hesap, 1, 'damga varken hesaplanır');
 });

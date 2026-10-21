@@ -125,3 +125,32 @@ test('eşleyici bu test sürecinde KAPALI (platform=test): runner yüklemesi Pro
   try { runner.guncelYetenekler(); } finally { cp.spawn = orijinal; }
   assert.equal(cagrilar.filter((c) => /kanonik-esle\.sh/.test(String(c[1]))).length, 0);
 });
+
+// ---------------------------------------------------------------------------
+// Bağımsız inceleme (21.10) — ORTA-6: ProBook'ta damga yok/bozuk → guncel DEĞİL
+// ---------------------------------------------------------------------------
+
+test('ORTA-6 /result: ProBook (PROBOOK_HOST=yerel) damgasız → motorDurum=kanonik-bilinmiyor, uyarı; Mac davranışı değişmez', async () => {
+  const eski = process.env.PROBOOK_HOST;
+  damgaSil();
+  try {
+    process.env.PROBOOK_HOST = 'yerel';
+    const { govde, uyarilar } = await resultGovdesi(ESKI);
+    assert.equal(govde.motorDurum, 'kanonik-bilinmiyor');
+    assert.equal(govde.kabukDurum, 'kanonik-bilinmiyor');
+    assert.equal(govde.motorSha12, '769fcd46469b', 'gerçek motor DB\'ye gider');
+    assert.match(uyarilar.join('\n'), /merkez damgası yok|bilinmiyor/);
+    process.env.PROBOOK_HOST = 'etapadmin@100.73.161.76'; // Mac / uzak: damga beklenmez
+    const mac = await resultGovdesi(ESKI);
+    assert.equal(mac.govde.motorDurum, 'guncel');
+  } finally {
+    if (eski === undefined) delete process.env.PROBOOK_HOST; else process.env.PROBOOK_HOST = eski;
+  }
+});
+
+test('ORTA-6 sentinel: ana döngü damga yokluğunu uyarır (iş alma kapısını DEĞİL, yalnız log); kanonikMerkezeGore yerel imzayı da geçirir', () => {
+  const dongu = SRC.slice(SRC.indexOf('async function main()'));
+  assert.match(dongu, /probookDamgaYok\(\)/);
+  assert.ok(dongu.indexOf('probookDamgaYok()') < dongu.indexOf('await siradakiIs(auth)'));
+  assert.match(SRC, /ozeteUygula\(ozet, damga, \{ damgaBeklenir, yerel \}\)/);
+});

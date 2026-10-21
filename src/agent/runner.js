@@ -410,16 +410,28 @@ const probookKanonikEsle = probookKanonik.esleyiciKur({
 });
 // ProBook tarafı: yerel kanonik, Mac'in yazdığı merkez damgasından farklıysa yeni iş alınmaz (main döngüsü).
 const probookKanonikSapma = probookKanonik.sapmaDurumu({ env: process.env });
+// ProBook'ta damga yokluğu (eşleyici hiç koşmadı) 30 dk'da bir uyarılır; iş alma kapısı DEĞİL, görünürlük.
+const probookDamgaYok = probookKanonik.damgaYokUyarisi({ env: process.env, uyar: (m) => warn(m) });
 
-/** Paketin kanonik özetini merkez damgasına göre düzeltir (damga yoksa aynen): guncel → kanonik-sapma. */
+/**
+ * Paketin kanonik özetini merkez damgasına göre düzeltir: guncel → kanonik-sapma (motor/kabuk/eşlik farkı) ya da
+ * kanonik-bilinmiyor (ProBook'ta damga yok/bozuk). Damga beklenmeyen makinede (Mac, srv21) ve damga yokken aynen.
+ */
 function kanonikMerkezeGore(ozet) {
   const damga = probookKanonik.damgaOku(process.env);
-  const duzeltilmis = probookKanonik.ozeteUygula(ozet, damga);
-  if (damga && ozet && duzeltilmis
+  const damgaBeklenir = process.env.PROBOOK_HOST === 'yerel';
+  const yerel = damga ? probookKanonik.yerelDurum(process.env) : null;
+  const duzeltilmis = probookKanonik.ozeteUygula(ozet, damga, { damgaBeklenir, yerel });
+  if ((damga || damgaBeklenir) && ozet && duzeltilmis
     && (duzeltilmis.motorDurum !== ozet.motorDurum || duzeltilmis.kabukDurum !== ozet.kabukDurum)) {
-    warn(`kanonik sapma: paket merkez kanoniğinden farklı — motor ${ozet.motorSha12 || '-'} (merkez `
-      + `${damga.motorSha12 || '-'}) → ${duzeltilmis.motorDurum}, kabuk ${ozet.kabukSurum || '-'} (merkez `
-      + `${damga.kabukSurum || '-'}) → ${duzeltilmis.kabukDurum}`);
+    if (damga) {
+      warn(`kanonik sapma: paket merkez kanoniğinden farklı — motor ${ozet.motorSha12 || '-'} (merkez `
+        + `${damga.motorSha12 || '-'}) → ${duzeltilmis.motorDurum}, kabuk ${ozet.kabukSurum || '-'} (merkez `
+        + `${damga.kabukSurum || '-'}) → ${duzeltilmis.kabukDurum}`);
+    } else {
+      warn(`kanonik bilinmiyor: merkez damgası yok/bozuk — motor ${ozet.motorSha12 || '-'} → `
+        + `${duzeltilmis.motorDurum}, kabuk ${ozet.kabukSurum || '-'} → ${duzeltilmis.kabukDurum} (Mac eşleyicisi koşmadı mı?)`);
+    }
   }
   return duzeltilmis;
 }
@@ -3604,7 +3616,9 @@ async function main() {
     if (main._pauseLogged) { log('duraklatma kalktı — iş almaya devam'); main._pauseLogged = false; }
     // KANONİK SAPMA (21.10, fail-closed): ProBook'un yerel motor/kabuk kanoniği Mac'in yazdığı merkez
     // damgasından farklıysa eski kanonikle paket çıkmasın diye yeni iş alınmaz. Süren iş biter; Mac
-    // eşleyicisi (kanonik-esle.sh) eşitleyince kendiliğinden kalkar. Damga yoksa (Mac) hiçbir etkisi yok.
+    // eşleyicisi (kanonik-esle.sh) eşitleyince kendiliğinden kalkar. Damga yoksa (Mac) hiçbir etkisi yok;
+    // ProBook'ta damga yokluğu yalnız uyarılır (iş alma durdurulmaz: Mac kapalıyken ProBook çalışmaya devam eder).
+    probookDamgaYok();
     const kanonikSapma = probookKanonikSapma();
     if (kanonikSapma) {
       if (main._kanonikSapmaLog !== kanonikSapma.ozet) {
