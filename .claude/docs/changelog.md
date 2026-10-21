@@ -22,6 +22,10 @@
   atomik yazım: `motor-surumu.js` `paket.json` ve `scripts/kabuk-kanonik-doldur.js` kabuk `kanonik.json` (motor `kanonik.json` +
   43e23 zaten geçici ad + rename'di: `motor-kanonik-doldur.js:116-120,265-266`). Test: kanonik-esle 34, probook-kanonik 15,
   runner-kanonik-damga 8, motor-surumu +1, kabuk-kanonik-doldur +1.
+- İkinci inceleme (birleştirilebilir kararı) düzeltmeleri: yerel motor imzası okunamıyorsa `/result` `kanonik-bilinmiyor`
+  yazar (kapı `sapmaHesapla` sapma der ve durdurur; etiket ölçülmemiş fark iddia etmez — ikisi de `guncel` demez);
+  `kanonik-esle.sh --kuru` durum dizinine (son-esit, bildirim sayacı) dokunmaz; kabuk `kanonik.json` yazımı düşerse
+  geçici dosya kalmaz. Test: probook-kanonik 16, runner-kanonik-damga 9, kanonik-esle 35, kabuk-kanonik-doldur 6.
   Tam takım 4608 → 4643 test; bilinen kırmızılar değişmedi: `g-uctan-uca` "hazirla + kos" ve `runner-pardus`
   "timeout aşılırsa" (zamanlama yarışı: değişmemiş HEAD'de 0/5 geçti) → NÖBETÇİ iç koşusu.
 
