@@ -1078,6 +1078,10 @@
         if (dur.durum === 'yeniden-basladi' || dur.surum) return;
         var n = yeniDurum();
         if (n) {
+          // Günlük + bekçi yolu örtünün KENDİ kökü (2. inceleme D5): geçersiz örtü satırı da oraya
+          // (yedek kökteki örtü için adaylar[0]'a değil).
+          gunlukYolu = pathMod.join(n.ortuKoku, g.ORTU_GUNLUK || GK_GUNLUK);
+          bekciYolu = pathMod.join(n.ortuKoku, GK_YB_DOSYA);
           var d = null;
           try { d = g.ortuDurumuYukle({ kok: o.kok, ortuKoku: n.ortuKoku, fsSenkron: fsS }); } catch (e) { d = null; dur.hata = String((e && e.message) || e); }
           if (!d || !d.gecerli || String(d.surum) !== n.surum) {
@@ -1086,8 +1090,6 @@
             kaydet(n.surum + ': örtü geçersiz (' + dur.sebep + ') — yeniden başlatma yok');
             return;
           }
-          gunlukYolu = pathMod.join(n.ortuKoku, g.ORTU_GUNLUK || GK_GUNLUK);
-          bekciYolu = pathMod.join(n.ortuKoku, GK_YB_DOSYA);
           dur.surum = n.surum;
           if (gkKopruKapali(fsS, pathMod, n.ortuKoku, d, g)) {
             dur.durum = 'kapali-uzak';

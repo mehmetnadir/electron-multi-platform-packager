@@ -467,6 +467,19 @@ function appImageOrtami() {
   return { ud, yedek, appimage, acilis };
 }
 
+test('D5: yedek kökteki örtü geçersiz → "örtü geçersiz" satırı YEDEK köke yazılır (birincil köke değil)', async () => {
+  const o = appImageOrtami();
+  const a = o.acilis();
+  await uygula(a.p, '2.0.73', '/* motor YENI */');
+  fs.writeFileSync(path.join(o.yedek, kg.ORTU_NESNE, kg.sha256(Buffer.from('/* motor YENI */')) + '.js'), '/* KOTU */');
+  const c = sahne(a.p, { durum: okuyucu(), env: a.env, ud: o.ud });
+  const d = c.kur();
+  await c.saat.ilerle(10000);
+  assert.strictEqual(c.baslatilan.length, 0);
+  assert.strictEqual(d.durum, 'gecersiz');
+  assert.match(gunlukOku(o.yedek), /2\.0\.73: örtü geçersiz \(nesne-bozuk:/);
+});
+
 test('YÜKSEK AppImage: kök her açılışta değişir + ana süreç örtüyü sunamaz → EN ÇOK 1 yeniden başlatma', async () => {
   const o = appImageOrtami();
   const ilk = o.acilis();
