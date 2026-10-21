@@ -587,6 +587,8 @@
       Object.keys(realRequire).forEach(function (k) { try { win.require[k] = realRequire[k]; } catch (e) {} });
       win.__emppFsShim = shim;
       icerikKancasi(win, realRequire, realFs, pathMod, makeResolver(pathMod, realFs, WORK, BASE, ORTU), WORK, kok);
+      // G köprüsü (2026-10-21): eski ana süreçte güncelleme inince yeniden başlat + aynı sayfa.
+      try { win.__emppGKopru = gKopruKur({ win: win, realRequire: realRequire, realFs: realFs, pathMod: pathMod, proc: proc, kok: kok, subBook: subBook }); } catch (e) {}
       return shim;
     } catch (e) {
       try { console.warn('[empp-fs-shim] kurulamadı:', e && e.message); } catch (_) {}
@@ -594,7 +596,326 @@
     }
   }
 
+  /* ======================================================================
+   * G KÖPRÜSÜ — eski ana süreç için yeniden başlatma (2026-10-21)
+   *
+   * SORUN (ProBook ölçümü): sahadaki paketlerin ana süreci (main.js + asar içindeki
+   * empp-set-guncelleyici.js) G güncellemesini açılışta indirir ama örtü durumunu yalnız `ready`
+   * anında yükler; yeni motor ancak bir SONRAKİ açılışta görünür. Ana süreç kodu G ile değişmez
+   * (asar; ORTU_ETKISIZ_KOK). IPC/preload/remote yok. Renderer'da nodeIntegration açık, bağlam
+   * yalıtımı kapalı (main.js webPreferences) → bu dosya (G kabuğu, file: ile örtüden sunulur)
+   * yeni durumu görünce uygulamayı KENDİSİ yeniden başlatır: child_process ile aynı ikili +
+   * window.close() (main.js `window-all-closed` → app.quit). ProBook'ta ölçüldü: yeni süreç yeni
+   * örtüyü sunar.
+   *
+   * YENİ İSTEMCİ VARSA HİÇ ÇALIŞMAZ: paketteki G modülü `canliYenilemeyiBaslat` taşıyorsa ana süreç
+   * pencereyi kendisi yeniler (aynı oturum, süreç değişmez).
+   *
+   * KURALLAR (canlı yenileme ile AYNI): gizli → hemen; görünür + etkinlik yok + 20 sn etkileşim yok
+   * → hemen; meşgul → 10 sn geri sayımlı rozet · Şimdi · Sonra ("Sonra" = bu sürüm için otomatik
+   * yok, rozet elle kalır); İNDİR sürerken bekler.
+   * SAYFA: yeniden başlatmadan önce açık sayfa (kitap + defaultPageNo) localStorage'a yazılır; yeni
+   * sürecin kök sayfası kaydı BİR KEZ okur, siler ve o sayfaya gider.
+   * DÖNGÜ: sürüm başına EN ÇOK BİR yeniden başlatma (localStorage `empp-g-yb:<kök>` = hedef sürüm).
+   * Kapatma: EMPP_G_CANLI_YENILEME=0. Windows (yerinde kip) kapsam dışı.
+   * ====================================================================== */
+  var GK_SURE_MS = 600000;      // açılıştan sonra en çok 10 dk bakılır (G açılışta bir kez koşar)
+  var GK_ARA_MS = 5000;         // etkin.json yoklama aralığı
+  var GK_ETKILESIM_MS = 20000;
+  var GK_GERI_SAYIM_SN = 10;
+  var GK_DONUS_MS = 120000;     // dönüş kaydı bu süreden eskiyse yok sayılır
+  var GK_BEKLE_SN = 2;          // yeni süreç eski süreç kapandıktan sonra başlasın
+  var GK_DONUS = 'empp-g-donus';
+  var GK_YB = 'empp-g-yb:';
+
+  /** KARAR — SAF (ana süreçteki canliKarar ile aynı sıra). */
+  function gkKarar(g) {
+    if (!g || g.yapildi) return 'yok';
+    if (g.indirme) return 'bekle';
+    if (g.sonra) return 'rozet-elle';
+    if (g.gizli) return 'yenile';
+    if (g.etkinlik) return 'rozet';
+    var son = Number(g.sonEtkilesim) || 0;
+    if (son > 0 && (Number(g.simdi) || 0) - son < GK_ETKILESIM_MS) return 'rozet';
+    return 'yenile';
+  }
+
+  /** Açık etkinlik / indirme / okunan sayfa (ana süreçteki rYokla ile aynı ölçüt). */
+  function gkYokla(win) {
+    var D = win.document, r = { gizli: !!(D && D.hidden), etkinlik: false, indirme: false, sira: null };
+    try {
+      var s = win.zkitapState;
+      if (s) {
+        if ((s.activity && s.activity.selectedActivity)
+          || (s.interactionActivity && s.interactionActivity.selectedActivity)) r.etkinlik = true;
+        if (s.page && typeof s.page.id === 'number' && s.page.id >= 0 && Math.floor(s.page.id) === s.page.id) r.sira = s.page.id;
+        var cu = s.module && s.module.checkUpdates;
+        if (cu) for (var k in cu) { if (cu[k] && cu[k].status === 'START') r.indirme = true; }
+      }
+    } catch (e) {}
+    try { if (win.interactionFullscreen) r.etkinlik = true; } catch (e) {}
+    try {
+      var ler = D.querySelectorAll('iframe, [role="dialog"], [aria-modal="true"], dialog[open]');
+      for (var i = 0; i < ler.length; i++) {
+        var el = ler[i];
+        if (el.id === 'empp-g-surum') continue;
+        if (el.tagName === 'IFRAME' && /[?&]prefetch=1/.test(el.getAttribute('src') || '')) continue;
+        var b = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+        if (b && (b.width < 2 || b.height < 2)) continue;
+        r.etkinlik = true; break;
+      }
+    } catch (e) {}
+    return r;
+  }
+
+  /** Paket kökünden göreli sayfa adresi; okunan sayfa varsa defaultPageNo = sıra + 1. SAF. */
+  function gkDonusAdresi(sayfaYolu, arama, kok, pathMod, sira) {
+    var rel = pathMod.relative(kok, sayfaYolu);
+    if (!rel || rel.indexOf('..') === 0 || pathMod.isAbsolute(rel)) return null;
+    rel = rel.split(pathMod.sep).join('/');
+    var q = String(arama || '').replace(/^\?/, '');
+    var parca = q ? q.split('&').filter(function (p) { return p && p.split('=')[0] !== 'defaultPageNo'; }) : [];
+    if (typeof sira === 'number' && sira >= 0 && Math.floor(sira) === sira) parca.push('defaultPageNo=' + (sira + 1));
+    return rel + (parca.length ? '?' + parca.join('&') : '');
+  }
+
+  /**
+   * Ana sürecin argv'si (Linux /proc zinciri: renderer → [zygote] → ana). Kullanıcı bayrakları
+   * (ör. --no-sandbox, --user-data-dir) korunur; `--type=` taşıyan yardımcı süreç atlanır.
+   * Chromium süreç adını değiştirir (setproctitle): /proc/<pid>/cmdline argv'yi NUL ile değil,
+   * TEK dizgede boşlukla birleşik verir ("<exe> --a --b"; ProBook ölçümü 21.10) → dizge exe ile
+   * başlıyorsa geri kalan "--" önündeki boşluklardan bölünür (değer içindeki boşluk korunur).
+   * Bulunamazsa []. SAF (fs enjekte).
+   */
+  function gkAnaArgv(fsS, pid, execPath) {
+    try {
+      var p = pid;
+      for (var i = 0; i < 6 && p > 1; i++) {
+        var stat = String(fsS.readFileSync('/proc/' + p + '/stat', 'utf8'));
+        var ppid = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]);
+        var cmd = String(fsS.readFileSync('/proc/' + ppid + '/cmdline', 'utf8')).split('\0').filter(function (x) { return x !== ''; });
+        if (cmd.length === 1 && execPath && cmd[0].indexOf(execPath + ' ') === 0) {
+          cmd = [execPath].concat(cmd[0].slice(execPath.length + 1).split(/ (?=--)/).filter(function (x) { return x !== ''; }));
+        }
+        var exe = ''; try { exe = String(fsS.readlinkSync('/proc/' + ppid + '/exe')); } catch (e) { exe = ''; }
+        if (cmd.length && (cmd[0] === execPath || exe === execPath) && !cmd.some(function (a) { return a.indexOf('--type=') === 0; })) return cmd.slice(1);
+        p = ppid;
+      }
+    } catch (e) {}
+    return [];
+  }
+
+  /**
+   * Başlatılacak ikili: süreç bağlanmış AppImage dizininin (APPDIR) İÇİNDEN koşuyorsa bağlama ana
+   * süreçle düşer → APPIMAGE dosyası başlatılır; değilse (kurulu kopya, ölçüm 21.10: .impark AppRun'ı
+   * ~/DijiTap altındaki kurulu ikiliyi başlatır) execPath. SAF.
+   */
+  function gkIkili(proc, pathMod) {
+    var env = (proc && proc.env) || {};
+    var exe = String((proc && proc.execPath) || '');
+    if (env.APPIMAGE && env.APPDIR) {
+      var r = pathMod.relative(env.APPDIR, exe);
+      if (r && r.indexOf('..') !== 0 && !pathMod.isAbsolute(r)) return env.APPIMAGE;
+    }
+    return exe;
+  }
+
+  /** Dönüş kaydını BİR KEZ okur ve siler; kök sayfadaysa kayıttaki sayfaya gider. Gidilen adres ya da null. */
+  function gkDonus(win, ls, kok, pathMod, urlMod, simdi, subBook) {
+    var ham = null;
+    try { ham = ls.getItem(GK_DONUS); } catch (e) { return null; }
+    if (ham == null) return null;
+    try { ls.removeItem(GK_DONUS); } catch (e) {}
+    var d = null;
+    try { d = JSON.parse(ham); } catch (e) { return null; }
+    if (!d || d.kok !== kok || typeof d.adres !== 'string' || !d.adres) return null;
+    if (!(simdi - Number(d.zaman || 0) >= 0 && simdi - Number(d.zaman || 0) < GK_DONUS_MS)) return null;
+    if (subBook) return null; // kitap sayfası zaten açık
+    if (/^[a-z]+:|^\/|(^|\/)\.\.(\/|$)/i.test(d.adres)) return null;
+    var hedef = urlMod.pathToFileURL(pathMod.join(kok, d.adres.split('?')[0])).toString()
+      + (d.adres.indexOf('?') >= 0 ? d.adres.slice(d.adres.indexOf('?')) : '');
+    try { win.location.replace(hedef); } catch (e) { return null; }
+    return hedef;
+  }
+
+  /** Rozet — ana süreçteki rRozet ile aynı görünüm; karar `cb('simdi'|'sure'|'sonra'|'kapat')`. */
+  function gkRozet(win, geriSayim, cb) {
+    var D = win.document;
+    var eski = D.getElementById('empp-g-surum');
+    if (eski && eski.parentNode) eski.parentNode.removeChild(eski);
+    if (!D.getElementById('empp-g-surum-css')) {
+      var css = D.createElement('style');
+      css.id = 'empp-g-surum-css';
+      css.textContent = '#empp-g-surum{position:fixed;left:50%;bottom:20px;'
+        + 'transform:translateX(-50%);z-index:2147483000;display:flex;align-items:center;'
+        + 'gap:10px;max-width:calc(100vw - 32px);padding:10px 10px 10px 16px;'
+        + 'border-radius:10px;background:#1f2430;color:#f2f4f8;'
+        + 'font:500 14px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;'
+        + 'box-shadow:0 6px 24px rgba(0,0,0,.28)}'
+        + '#empp-g-surum button{font:inherit;border:0;border-radius:7px;cursor:pointer}'
+        + '#empp-g-surum .bk-ev{background:#3b82f6;color:#fff;padding:7px 14px}'
+        + '#empp-g-surum .bk-ev[disabled]{opacity:.7;cursor:default}'
+        + '#empp-g-surum .bk-sonra{background:transparent;color:#aab2c0;padding:7px 10px}'
+        + '@media(max-width:420px){#empp-g-surum{left:16px;right:16px;transform:none}}';
+      (D.head || D.documentElement).appendChild(css);
+    }
+    var kutu = D.createElement('div');
+    kutu.id = 'empp-g-surum';
+    kutu.setAttribute('role', 'status');
+    var metin = D.createElement('span');
+    var evet = D.createElement('button'); evet.className = 'bk-ev'; evet.type = 'button';
+    var sonra = D.createElement('button'); sonra.className = 'bk-sonra'; sonra.type = 'button'; sonra.textContent = 'Sonra';
+    var kalan = GK_GERI_SAYIM_SN, sayac = null;
+    function yaz() {
+      if (sayac) { metin.textContent = 'Kitap güncellendi, ' + kalan + ' sn içinde yeniden açılacak.'; evet.textContent = 'Şimdi'; }
+      else { metin.textContent = 'Kitabın yeni sürümü hazır.'; evet.textContent = 'Yenile'; }
+    }
+    function durdur() { if (sayac) { win.clearInterval(sayac); sayac = null; } }
+    evet.addEventListener('click', function () { durdur(); evet.disabled = true; evet.textContent = 'Yenileniyor...'; cb('simdi'); });
+    sonra.addEventListener('click', function () {
+      if (sayac) { durdur(); yaz(); cb('sonra'); return; }
+      if (kutu.parentNode) kutu.parentNode.removeChild(kutu);
+      cb('kapat');
+    });
+    if (geriSayim) {
+      sayac = win.setInterval(function () {
+        if (!sayac) return;
+        kalan -= 1;
+        if (kalan > 0) { yaz(); return; }
+        durdur(); evet.disabled = true; evet.textContent = 'Yenileniyor...'; cb('sure');
+      }, 1000);
+    }
+    yaz();
+    kutu.appendChild(metin); kutu.appendChild(evet); kutu.appendChild(sonra);
+    D.body.appendChild(kutu);
+    return kutu;
+  }
+
+  /**
+   * Köprüyü kurar. `o`: {win, realRequire, realFs, pathMod, proc, kok, subBook} + test için
+   * {simdi, zamanla, spawn, ls, urlMod}. Dönen nesne durum taşır (test). **İstisna fırlatmaz.**
+   */
+  function gKopruKur(o) {
+    var dur = { durum: 'yok', surum: '', karar: [], donus: null };
+    try {
+      var win = o.win, proc = o.proc || {}, env = proc.env || {}, pathMod = o.pathMod, fsS = o.realFs;
+      if (!win || win.top !== win) { dur.durum = 'cerceve'; return dur; }
+      if (!proc.versions || !proc.versions.electron || proc.platform === 'win32') { dur.durum = 'kapsam-disi'; return dur; }
+      if (String(env.EMPP_G_CANLI_YENILEME || '').trim() === '0') { dur.durum = 'kapali'; return dur; }
+      var ls = o.ls || win.localStorage;
+      var urlMod = o.urlMod || o.realRequire('url');
+      var simdi = o.simdi || function () { return Date.now(); };
+      var zamanla = o.zamanla || function (f, ms) { return win.setTimeout(f, ms); };
+      // 1) Dönüş: yeniden başlatılan sürecin kök sayfası kayıttaki sayfaya gider.
+      dur.donus = gkDonus(win, ls, o.kok, pathMod, urlMod, simdi(), o.subBook);
+      if (dur.donus) { dur.durum = 'donus'; return dur; }
+      // 2) Yeni istemci ana süreçte yeniliyorsa köprü yok.
+      var g = null;
+      try {
+        var modul = pathMod.join(o.kok, 'empp-set-guncelleyici.js');
+        if (fsS.existsSync(modul)) g = o.realRequire(modul);
+      } catch (e) { g = null; }
+      if (!g || typeof g.ortuDurumuYukle !== 'function') { dur.durum = 'g-yok'; return dur; }
+      if (typeof g.canliYenilemeyiBaslat === 'function') { dur.durum = 'yeni-istemci'; return dur; }
+      // 3) Örtü kökü (ana süreçle AYNI karar) + ana sürecin sunduğu sürüm.
+      var adaylar = [];
+      if (env.EMPP_G_ORTU_KOKU_ETKIN) adaylar.push(env.EMPP_G_ORTU_KOKU_ETKIN);
+      try {
+        var ud = env.EMPP_WORK_DIR ? pathMod.dirname(env.EMPP_WORK_DIR) : '';
+        var k = g.kipBelirle({ kok: o.kok, platform: proc.platform, env: env, app: { getPath: function () { return ud; } } });
+        if (k && k.tur === 'ortu') { adaylar.push(k.ortuKoku); if (k.yedek) adaylar.push(k.yedek); }
+      } catch (e) {}
+      if (!adaylar.length) { dur.durum = 'ortu-yok'; return dur; }
+      var sunulan = String(env.EMPP_G_ORTU_SURUM_ETKIN || '');
+      var ybAnahtar = GK_YB + o.kok;
+      var basla = simdi(), sonEtkilesim = 0, sonra = false, rozetVar = false;
+      ['pointerdown', 'mousedown', 'touchstart', 'keydown', 'wheel'].forEach(function (ad) {
+        try { win.document.addEventListener(ad, function () { sonEtkilesim = simdi(); }, { capture: true, passive: true }); } catch (e) {}
+      });
+      var yeniDurum = function () {
+        for (var i = 0; i < adaylar.length; i++) {
+          var s = '';
+          try { s = String(JSON.parse(fsS.readFileSync(pathMod.join(adaylar[i], g.ORTU_ETKIN || 'etkin.json'), 'utf8')).surum || ''); } catch (e) { s = ''; }
+          if (s && s !== sunulan) return { ortuKoku: adaylar[i], surum: s };
+        }
+        return null;
+      };
+      var yenidenBaslat = function (neden) {
+        if (dur.durum === 'yeniden-basladi') return;
+        try { ls.setItem(ybAnahtar, dur.surum); } catch (e) { dur.durum = 'kayit-yazilamadi'; return; }
+        try { if (ls.getItem(ybAnahtar) !== dur.surum) { dur.durum = 'kayit-yazilamadi'; return; } } catch (e) { return; }
+        var y = gkYokla(win);
+        var sayfaYolu = '';
+        try { sayfaYolu = urlMod.fileURLToPath(String(win.location.href).split('#')[0].split('?')[0]); } catch (e) {}
+        var adres = sayfaYolu ? gkDonusAdresi(sayfaYolu, win.location.search, o.kok, pathMod, y.sira) : null;
+        if (adres && adres !== 'index.html') {
+          try { ls.setItem(GK_DONUS, JSON.stringify({ kok: o.kok, adres: adres, surum: dur.surum, zaman: simdi() })); } catch (e) {}
+        }
+        var ikili = gkIkili(proc, pathMod);
+        var argv = gkAnaArgv(fsS, proc.pid, proc.execPath);
+        // /proc okunamazsa: .impark AppRun'ı ikiliyi HER ZAMAN `--no-sandbox` ile başlatır
+        // (chrome-sandbox SUID değil); aynısı.
+        if (!argv.length && proc.platform === 'linux') argv = ['--no-sandbox'];
+        var spawn = o.spawn || o.realRequire('child_process').spawn;
+        var ortam = {};
+        for (var a in env) { if (a.indexOf('EMPP_G_ORTU_') !== 0) ortam[a] = env[a]; }
+        try {
+          var c = spawn('/bin/sh', ['-c', 'sleep ' + GK_BEKLE_SN + '; exec "$0" "$@"', ikili].concat(argv),
+            { detached: true, stdio: 'ignore', env: ortam });
+          if (c && c.unref) c.unref();
+        } catch (e) { dur.durum = 'baslatilamadi'; return; }
+        dur.durum = 'yeniden-basladi';
+        dur.neden = neden; dur.ikili = ikili; dur.argv = argv; dur.adres = adres;
+        try { console.info('[empp-g-kopru] ' + dur.surum + ': yeniden başlatılıyor (' + neden + '; ' + (adres || 'kök') + ')'); } catch (e) {}
+        zamanla(function () { try { win.close(); } catch (e) {} }, 300);
+      };
+      var degerlendir = function () {
+        if (dur.durum === 'yeniden-basladi') return;
+        var y = gkYokla(win);
+        var gizli = !!y.gizli;
+        var yapildi = false;
+        try { yapildi = ls.getItem(ybAnahtar) === dur.surum; } catch (e) { yapildi = true; }
+        var kr = gkKarar({ gizli: gizli, etkinlik: y.etkinlik, indirme: y.indirme, sonEtkilesim: sonEtkilesim,
+          simdi: simdi(), yapildi: yapildi, sonra: sonra });
+        dur.karar.push(kr);
+        if (kr === 'yok') { dur.durum = 'yapildi'; return; }
+        if (kr === 'bekle') { zamanla(degerlendir, GK_ARA_MS); return; }
+        if (kr === 'yenile') { yenidenBaslat(gizli ? 'gizli' : 'bos'); return; }
+        if (rozetVar) return;
+        rozetVar = true;
+        gkRozet(win, kr === 'rozet', function (karar) {
+          dur.karar.push('rozet:' + karar);
+          if (karar === 'simdi' || karar === 'sure') { yenidenBaslat(karar); return; }
+          if (karar === 'sonra') { sonra = true; return; }
+          if (karar === 'kapat') { rozetVar = false; dur.durum = 'kapatildi'; }
+        });
+      };
+      var yokla = function () {
+        if (dur.durum === 'yeniden-basladi' || dur.surum) return;
+        var n = yeniDurum();
+        if (n) {
+          var d = null;
+          try { d = g.ortuDurumuYukle({ kok: o.kok, ortuKoku: n.ortuKoku, fsSenkron: fsS }); } catch (e) { d = null; }
+          if (!d || !d.gecerli || String(d.surum) !== n.surum) { dur.durum = 'gecersiz'; return; }
+          dur.surum = n.surum;
+          dur.durum = 'bekliyor';
+          degerlendir();
+          return;
+        }
+        if (simdi() - basla < GK_SURE_MS) zamanla(yokla, GK_ARA_MS);
+        else dur.durum = 'sure-doldu';
+      };
+      dur.durum = 'izliyor';
+      zamanla(yokla, GK_ARA_MS);
+      return dur;
+    } catch (e) {
+      dur.durum = 'hata';
+      return dur;
+    }
+  }
+
   if (typeof module !== 'undefined' && module.exports) module.exports = { createShim, makeResolver, install, installFetch, workPathForUrl, icerikKancasi, kokBul, ortuOkuyucu,
-    imwinCoz, imwinYaz, menuSuz, menuBirlestir, kapakOku, kapakIdleri, yazmaKarari, kapakFetchYolu };
+    imwinCoz, imwinYaz, menuSuz, menuBirlestir, kapakOku, kapakIdleri, yazmaKarari, kapakFetchYolu,
+    gKopruKur, gkKarar, gkYokla, gkDonusAdresi, gkAnaArgv, gkIkili, gkDonus, gkRozet };
   if (isRenderer) install(window);
 })();

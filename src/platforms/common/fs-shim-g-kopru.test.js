@@ -1,0 +1,370 @@
+'use strict';
+
+/**
+ * G KÖPRÜSÜ (fs-shim, renderer) TESTLERİ — 2026-10-21.
+ *
+ * Sahadaki ESKİ ana süreç G güncellemesini indirir ama yeni durumu ancak sonraki açılışta sunar.
+ * G kabuğuyla gelen bu shim yeni durumu görünce uygulamayı yeniden başlatır ve aynı sayfaya döner.
+ * Kurallar ana süreçteki canlı yenilemeyle AYNI (eşlik testi aşağıda: aynı girdiler → aynı karar).
+ *
+ * DİSİPLİN: örtü GERÇEK (gerçek imzalı manifest, gerçek HTTP 127.0.0.1, gerçek geçici dizin);
+ * "eski istemci" = paketteki G modülünün `canliYenilemeyiBaslat`'sız kopyası. Süreç başlatma
+ * (spawn) ve saat enjekte edilir; DOM küçük sahtedir (canli-sahte.yardimci).
+ */
+
+const test = require('node:test');
+const assert = require('node:assert');
+const http = require('node:http');
+const os = require('node:os');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const crypto = require('node:crypto');
+const nodeUrl = require('node:url');
+
+const shim = require('./fs-shim');
+const kg = require('../../runtime/kitap-guncelleyici');
+const Y = require('../../runtime/kitap-guncelleyici-ortu.yardimci');
+const { sahteSaat, sahteRenderer, rozet, rozetMetni, rozetDugme } = require('../../runtime/canli-sahte.yardimci');
+
+const { publicKey: ACIK_K, privateKey: OZEL } = crypto.generateKeyPairSync('ed25519');
+const ACIK = ACIK_K.export({ type: 'spki', format: 'der' }).toString('base64');
+const imzala = (b) => crypto.sign(null, Buffer.from(b), OZEL).toString('base64');
+const tmp = (ad) => fs.mkdtempSync(path.join(os.tmpdir(), `g-kopru-${ad}-`));
+const sessiz = () => {};
+const MOTOR = 'book1/43e23fce2b7009474555a77.js';
+const KG_YOLU = path.resolve(__dirname, '../../runtime/kitap-guncelleyici.js');
+
+/* ------------------------------------------------------------- gerçek örtü */
+
+/** Paket: `<kurulum>/resources/app.asar` (dizin) + G modülü (eski ya da yeni istemci). */
+function paketKur(o = {}) {
+  const kok = path.join(tmp('kurulum'), 'resources', 'app.asar');
+  const dosyalar = {
+    'index.html': '<html>MENU</html>', 'book1/index.html': '<html>kitap1</html>',
+    [MOTOR]: '/* motor v1 */', 'main.js': 'app.whenReady()',
+  };
+  for (const [y, v] of Object.entries(dosyalar)) {
+    fs.mkdirSync(path.dirname(path.join(kok, y)), { recursive: true });
+    fs.writeFileSync(path.join(kok, y), v);
+  }
+  const set = { sema: 2, setKimligi: '7201', taban: '', imza: { alg: 'ed25519', acikAnahtar: ACIK } };
+  fs.writeFileSync(path.join(kok, 'empp-set.json'), JSON.stringify(set));
+  // ESKİ istemci: aynı modül, canlı yenilemesiz (sahadaki 26.09–20.10 paketleri).
+  fs.writeFileSync(path.join(kok, 'empp-set-guncelleyici.js'), o.yeni
+    ? `module.exports = require(${JSON.stringify(KG_YOLU)});\n`
+    : `const m = Object.assign({}, require(${JSON.stringify(KG_YOLU)}));\n`
+      + 'delete m.canliYenilemeyiBaslat;\nmodule.exports = m;\n');
+  return { kok, set, ortuKoku: path.join(path.dirname(kok), 'empp-guncelleme') };
+}
+
+async function sunucu(rotalar) {
+  const s = http.createServer((istek, yanit) => {
+    const r = rotalar[decodeURIComponent(istek.url.split('?')[0])];
+    if (r == null) { yanit.statusCode = 404; yanit.end('yok'); return; }
+    yanit.end(Buffer.isBuffer(r) ? r : Buffer.from(typeof r === 'string' ? r : JSON.stringify(r)));
+  });
+  await new Promise((c) => s.listen(0, '127.0.0.1', c));
+  return { taban: 'http://127.0.0.1:' + s.address().port, kapat: () => new Promise((c) => s.close(c)) };
+}
+
+/** Eski ana sürecin yaptığı: güncellemeyi örtüye uygular (oturum ortasında). */
+async function uygula(p, surum, motor) {
+  const son = await Y.sunucuKurVeYayinla(sunucu, (taban) => Y.yayinRotalari({
+    tabanUrl: taban, imzala, setKimligi: '7201', surum, kabuk: { [MOTOR]: motor },
+  }));
+  try {
+    const r = await kg.guncellemeyiCalistir({
+      taban: son.taban, set: p.set, kok: p.kok, ortuKoku: p.ortuKoku, zamanAsimi: 5000, gunluk: sessiz,
+    });
+    assert.strictEqual(r.durum, 'guncellendi');
+    return r;
+  } finally { await son.kapat(); }
+}
+
+/** Köprü sahnesi: renderer + sahte spawn + sahte saat. */
+function sahne(p, o = {}) {
+  const saat = sahteSaat();
+  const sayfa = o.sayfa || 'book1/index.html';
+  const adres = nodeUrl.pathToFileURL(path.join(p.kok, sayfa.split('?')[0])).toString()
+    + (sayfa.includes('?') ? sayfa.slice(sayfa.indexOf('?')) : '');
+  const W = sahteRenderer(saat, { durum: o.durum, gizli: o.gizli, adres });
+  if (o.ls) for (const [k, v] of Object.entries(o.ls)) W.localStorage.setItem(k, v);
+  const baslatilan = [];
+  const env = Object.assign({ EMPP_WORK_DIR: path.join(tmp('ud'), 'work') }, o.env || {});
+  const proc = {
+    versions: { electron: '27.3.11' }, platform: o.platform || 'linux', env, pid: 4242,
+    execPath: path.join(path.dirname(path.dirname(p.kok)), 'kitap'),
+  };
+  // Linux /proc zinciri (renderer → zygote → ana) sahtesi; öbür dosyalar gerçek fs.
+  const procDosya = o.procDosya || {};
+  const fsS = Object.assign(Object.create(fs), {
+    readFileSync: (y, ...r) => (y in procDosya ? procDosya[y] : fs.readFileSync(y, ...r)),
+    readlinkSync: (y, ...r) => { if (String(y).startsWith('/proc/')) throw new Error('ENOENT'); return fs.readlinkSync(y, ...r); },
+  });
+  const kur = () => shim.gKopruKur({
+    win: W, realRequire: require, realFs: fsS, pathMod: path, proc, kok: p.kok,
+    subBook: sayfa.startsWith('book') ? sayfa.split('/')[0] : '',
+    simdi: saat.simdi, zamanla: saat.zamanla, urlMod: nodeUrl,
+    spawn: (bin, args, sec) => { baslatilan.push({ bin, args, sec }); return { unref() {} }; },
+  });
+  return { saat, W, baslatilan, proc, kur };
+}
+
+const okuyucu = (ek = {}) => Object.assign({ page: { id: 11 }, module: { checkUpdates: {} } }, ek);
+
+/* ================================================================== SAF */
+
+test('gkKarar = ana süreç canliKarar (eşlik, 256 girdi)', () => {
+  const alanlar = ['gizli', 'etkinlik', 'indirme', 'sonra', 'yeni', 'son'];
+  for (let m = 0; m < 1 << alanlar.length; m++) {
+    const b = (i) => !!(m & (1 << i));
+    const g = { gizli: b(0), etkinlik: b(1), indirme: b(2), sonra: b(3), simdi: 100000,
+      sonEtkilesim: b(5) ? (b(4) ? 95000 : 70000) : 0 };
+    const ana = kg.canliKarar(Object.assign({ izleniyor: true, yenilendi: false }, g));
+    assert.strictEqual(shim.gkKarar(Object.assign({ yapildi: false }, g)), ana, JSON.stringify(g));
+  }
+  assert.strictEqual(shim.gkKarar({ yapildi: true, gizli: true }), 'yok', 'döngü bekçisi');
+});
+
+test('gkYokla = ana süreç rYokla (eşlik) — rozetin kendisi etkinlik sayılmaz', () => {
+  const saat = sahteSaat();
+  const durumlar = [okuyucu(), okuyucu({ activity: { selectedActivity: 1 } }),
+    okuyucu({ module: { checkUpdates: { a: { status: 'START' } } } }), okuyucu({ page: { id: 3.5 } }), undefined];
+  for (const d of durumlar) {
+    const W = sahteRenderer(saat, { durum: d });
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(shim.gkYokla(W))),
+      JSON.parse(JSON.stringify(vm.runInContext(kg.rCagri(kg.rYokla), W))));
+  }
+  const W = sahteRenderer(saat, {});
+  shim.gkRozet(W, true, () => {});
+  rozet(W).setAttribute('role', 'dialog');
+  assert.strictEqual(shim.gkYokla(W).etkinlik, false, 'kendi rozetimiz meşguliyet değil');
+});
+
+test('gkDonusAdresi: defaultPageNo = sıra + 1, öbür parametreler korunur, kök dışı null', () => {
+  const kok = '/k/resources/app.asar';
+  assert.strictEqual(shim.gkDonusAdresi(kok + '/book1/index.html', '?defaultPageNo=5&kapak=9', kok, path, 10),
+    'book1/index.html?kapak=9&defaultPageNo=11');
+  assert.strictEqual(shim.gkDonusAdresi(kok + '/book1/index.html', '', kok, path, null), 'book1/index.html');
+  assert.strictEqual(shim.gkDonusAdresi(kok + '/index.html', '', kok, path, null), 'index.html');
+  assert.strictEqual(shim.gkDonusAdresi('/baska/index.html', '', kok, path, 1), null);
+});
+
+test('gkIkili: AppImage bağlamasının İÇİNDEN koşuyorsa APPIMAGE, kurulu kopyada execPath', () => {
+  const env = { APPIMAGE: '/home/u/İndirilenler/x.impark', APPDIR: '/tmp/.mount_xAbc' };
+  assert.strictEqual(shim.gkIkili({ env, execPath: '/tmp/.mount_xAbc/kitap' }, path), env.APPIMAGE);
+  assert.strictEqual(shim.gkIkili({ env, execPath: '/home/u/DijiTap/DijiTap/X/kitap' }, path),
+    '/home/u/DijiTap/DijiTap/X/kitap', 'AppRun kurulu ikiliyi başlatır → bağlama dışı');
+  assert.strictEqual(shim.gkIkili({ env: {}, execPath: '/a/kitap' }, path), '/a/kitap');
+});
+
+test('gkAnaArgv: /proc zinciri renderer → zygote → ana; ana süreç argv\'si (bayraklar korunur)', () => {
+  const dosya = {
+    '/proc/100/stat': '100 (kitap) S 90 1 1', '/proc/90/cmdline': '/a/kitap\0--type=zygote\0',
+    '/proc/90/stat': '90 (kitap) S 80 1 1', '/proc/80/cmdline': '/a/kitap\0--user-data-dir=/u\0--no-sandbox\0',
+  };
+  const fsS = {
+    readFileSync: (p) => { if (!(p in dosya)) throw new Error('ENOENT'); return dosya[p]; },
+    readlinkSync: () => { throw new Error('yok'); },
+  };
+  assert.deepStrictEqual(shim.gkAnaArgv(fsS, 100, '/a/kitap'), ['--user-data-dir=/u', '--no-sandbox']);
+  // Chromium setproctitle biçimi (ProBook 21.10 ölçümü): tek dizge, boşlukla birleşik, sonda tek NUL;
+  // exe yolunda boşluk var; renderer'ın atası doğrudan ana süreç.
+  const exe = '/home/u/DijiTap/DijiTap/Lingoland Grade 2 - Maarif Model/lingoland-grade-2---maarif-model';
+  const pt = {
+    '/proc/200/stat': '200 (lingoland-grade) S 150 1 1',
+    '/proc/150/cmdline': exe + ' --remote-debugging-port=9431 --user-data-dir=/a b/c --no-sandbox\0',
+  };
+  const fsP = { readFileSync: (p) => { if (!(p in pt)) throw new Error('ENOENT'); return pt[p]; }, readlinkSync: () => exe };
+  assert.deepStrictEqual(shim.gkAnaArgv(fsP, 200, exe), ['--remote-debugging-port=9431', '--user-data-dir=/a b/c', '--no-sandbox']);
+  pt['/proc/150/cmdline'] = exe + ' --type=zygote\0';
+  assert.deepStrictEqual(shim.gkAnaArgv(fsP, 200, exe), [], 'yardımcı süreç ana sayılmaz');
+  pt['/proc/150/cmdline'] = exe + '\0';
+  assert.deepStrictEqual(shim.gkAnaArgv(fsP, 200, exe), [], 'bayraksız ana süreç');
+  assert.deepStrictEqual(shim.gkAnaArgv({ readFileSync: () => { throw new Error('x'); } }, 100, '/a/kitap'), [],
+    '/proc yok (mac) → []');
+});
+
+test('gkDonus: kayıt BİR KEZ okunur ve silinir; bayat / başka kök / kitap sayfası / kötü adres gitmez', () => {
+  const kok = '/k/resources/app.asar';
+  const W = sahteRenderer(sahteSaat(), {});
+  const kayit = (d) => W.localStorage.setItem('empp-g-donus', JSON.stringify(Object.assign({ kok, zaman: 1000, adres: 'book1/index.html?defaultPageNo=12' }, d)));
+  kayit({});
+  const git = shim.gkDonus(W, W.localStorage, kok, path, nodeUrl, 5000, '');
+  assert.strictEqual(git, nodeUrl.pathToFileURL(kok + '/book1/index.html').toString() + '?defaultPageNo=12');
+  assert.deepStrictEqual(W.__yer.git, [git]);
+  assert.strictEqual(W.localStorage.getItem('empp-g-donus'), null, 'okundu → silindi');
+  assert.strictEqual(shim.gkDonus(W, W.localStorage, kok, path, nodeUrl, 5000, ''), null, 'ikinci okuma yok');
+  const dene = (d, sb = '', t = 5000) => { kayit(d); const r = shim.gkDonus(W, W.localStorage, kok, path, nodeUrl, t, sb); assert.strictEqual(W.localStorage.getItem('empp-g-donus'), null); return r; };
+  assert.strictEqual(dene({}, '', 1000 + 120000), null, 'bayat (2 dk)');
+  assert.strictEqual(dene({ kok: '/baska' }), null, 'başka kök');
+  assert.strictEqual(dene({}, 'book1'), null, 'kitap sayfasında gidiş yok');
+  assert.strictEqual(dene({ adres: '../x.html' }), null);
+  assert.strictEqual(dene({ adres: 'http://kotu.invalid/' }), null);
+  assert.strictEqual(dene({ adres: '/etc/passwd' }), null);
+  assert.strictEqual(W.__yer.git.length, 1);
+});
+
+/* ============================================== köprü uçtan uca (gerçek örtü) */
+
+test('yeni istemci varsa köprü HİÇ çalışmaz', async () => {
+  const p = paketKur({ yeni: true });
+  const c = sahne(p, { durum: okuyucu() });
+  const d = c.kur();
+  assert.strictEqual(d.durum, 'yeni-istemci');
+  await uygula(p, '2.0.40', '/* motor YENI */');
+  await c.saat.ilerle(30000);
+  assert.strictEqual(c.baslatilan.length, 0);
+});
+
+test('eski istemci, boş kullanıcı: yeni örtü → yeniden başlat (sh -c sleep; exec ikili argv), sayfa kaydı, pencere kapanır', async () => {
+  const p = paketKur();
+  const exe = path.join(path.dirname(path.dirname(p.kok)), 'kitap');
+  const c = sahne(p, { durum: okuyucu(), sayfa: 'book1/index.html?defaultPageNo=5', env: {
+    EMPP_G_ORTU_KOKU_ETKIN: p.ortuKoku, EMPP_G_ORTU_SURUM_ETKIN: '2.0.30', DISPLAY: ':0',
+  }, procDosya: {
+    '/proc/4242/stat': '4242 (kitap) S 4200 1 1', '/proc/4200/cmdline': exe + ' --type=zygote\0',
+    '/proc/4200/stat': '4200 (kitap) S 4100 1 1', '/proc/4100/cmdline': exe + ' --user-data-dir=/u --no-sandbox\0',
+  } });
+  const d = c.kur();
+  assert.strictEqual(d.durum, 'izliyor');
+  await c.saat.ilerle(5000);
+  assert.strictEqual(c.baslatilan.length, 0, 'örtü yokken bir şey olmaz');
+  await uygula(p, '2.0.41', '/* motor YENI */');
+  await c.saat.ilerle(5000);
+  assert.strictEqual(d.durum, 'yeniden-basladi');
+  assert.strictEqual(c.baslatilan.length, 1);
+  const b = c.baslatilan[0];
+  assert.strictEqual(b.bin, '/bin/sh');
+  assert.deepStrictEqual(b.args, ['-c', 'sleep 2; exec "$0" "$@"', c.proc.execPath, '--user-data-dir=/u', '--no-sandbox'],
+    'aynı ikili + ana sürecin bayrakları');
+  assert.strictEqual(b.sec.detached, true);
+  assert.ok(!Object.keys(b.sec.env).some((k) => k.startsWith('EMPP_G_ORTU_')), 'eski örtü işareti taşınmaz');
+  assert.strictEqual(b.sec.env.DISPLAY, ':0', 'öbür ortam taşınır');
+  assert.strictEqual(c.W.localStorage.getItem('empp-g-yb:' + p.kok), '2.0.41', 'döngü bekçisi yazıldı');
+  const donus = JSON.parse(c.W.localStorage.getItem('empp-g-donus'));
+  assert.strictEqual(donus.adres, 'book1/index.html?defaultPageNo=12', 'page.id 11 → sayfa 12');
+  assert.strictEqual(donus.kok, p.kok);
+  assert.strictEqual(c.W.__yer.kapat, 0);
+  await c.saat.ilerle(300);
+  assert.strictEqual(c.W.__yer.kapat, 1, 'pencere kapandı → main.js window-all-closed → app.quit');
+});
+
+test('yeni süreç: kök sayfa kaydı okur, kitap sayfasına gider; kitap sayfasında döngü yok', async () => {
+  const p = paketKur();
+  await uygula(p, '2.0.42', '/* motor YENI */');
+  const ls = {
+    ['empp-g-yb:' + p.kok]: '2.0.42',
+  };
+  // 1) kök sayfa (menü) — dönüş kaydı var
+  const kokS = sahne(p, { sayfa: 'index.html', env: { EMPP_G_ORTU_SURUM_ETKIN: '2.0.42' }, ls });
+  kokS.W.localStorage.setItem('empp-g-donus', JSON.stringify({ kok: p.kok, adres: 'book1/index.html?defaultPageNo=12', zaman: kokS.saat.simdi() - 4000 }));
+  const d1 = kokS.kur();
+  assert.strictEqual(d1.durum, 'donus');
+  assert.match(kokS.W.__yer.git[0], /book1\/index\.html\?defaultPageNo=12$/);
+  // 2) kitap sayfası — ana süreç yeni sürümü SUNUYOR (env) → hiçbir şey
+  const kitap = sahne(p, { durum: okuyucu(), env: { EMPP_G_ORTU_SURUM_ETKIN: '2.0.42' }, ls });
+  const d2 = kitap.kur();
+  await kitap.saat.ilerle(600000 + 5000);
+  assert.strictEqual(kitap.baslatilan.length, 0);
+  assert.strictEqual(d2.durum, 'sure-doldu', '10 dk sonra yoklama durur');
+  // 3) env gelmese bile (işaret yok) döngü bekçisi ikinci yeniden başlatmayı keser
+  const kitap2 = sahne(p, { durum: okuyucu(), ls });
+  const d3 = kitap2.kur();
+  await kitap2.saat.ilerle(10000);
+  assert.strictEqual(kitap2.baslatilan.length, 0);
+  assert.strictEqual(d3.durum, 'yapildi');
+});
+
+test('meşgul (dokunma 5 sn önce): 10 sn geri sayımlı rozet "yeniden açılacak", sonra yeniden başlat', async () => {
+  const p = paketKur();
+  const c = sahne(p, { durum: okuyucu() });
+  c.kur();
+  await uygula(p, '2.0.43', '/* motor YENI */');
+  await c.saat.ilerle(3000);
+  c.W.__yer.dinleyici.pointerdown.forEach((f) => f({}));
+  await c.saat.ilerle(2000);
+  assert.strictEqual(rozetMetni(c.W), 'Kitap güncellendi, 10 sn içinde yeniden açılacak.');
+  await c.saat.ilerle(9000);
+  assert.strictEqual(c.baslatilan.length, 0);
+  await c.saat.ilerle(1000);
+  assert.strictEqual(c.baslatilan.length, 1);
+});
+
+test('açık etkinlik + Sonra: otomatik yeniden başlatma yok; Yenile → bir kez', async () => {
+  const p = paketKur();
+  const c = sahne(p, { durum: okuyucu({ interactionActivity: { selectedActivity: {} } }) });
+  const d = c.kur();
+  await uygula(p, '2.0.44', '/* motor YENI */');
+  await c.saat.ilerle(5000);
+  assert.ok(rozet(c.W));
+  rozetDugme(c.W, 2).click();
+  await c.saat.ilerle(120000);
+  assert.strictEqual(c.baslatilan.length, 0);
+  assert.strictEqual(rozetMetni(c.W), 'Kitabın yeni sürümü hazır.');
+  rozetDugme(c.W, 1).click();
+  assert.strictEqual(c.baslatilan.length, 1);
+  rozetDugme(c.W, 1).click();
+  assert.strictEqual(c.baslatilan.length, 1, 'çift tık ikinci süreç açmaz');
+  assert.ok(d.karar.includes('rozet:sonra') && d.karar.includes('rozet:simdi'));
+});
+
+test('gizli pencere: meşgul olsa da hemen yeniden başlatılır', async () => {
+  const p = paketKur();
+  const c = sahne(p, { durum: okuyucu({ activity: { selectedActivity: 1 } }), gizli: true });
+  c.kur();
+  await uygula(p, '2.0.45', '/* motor YENI */');
+  await c.saat.ilerle(5000);
+  assert.strictEqual(c.baslatilan.length, 1);
+  assert.deepStrictEqual(c.baslatilan[0].args.slice(3), ['--no-sandbox'], '/proc yok → AppRun gibi --no-sandbox');
+});
+
+test('İNDİR sürerken bekler; bitince yeniden başlatır', async () => {
+  const p = paketKur();
+  const durum = okuyucu({ module: { checkUpdates: { a: { status: 'START' } } } });
+  const c = sahne(p, { durum });
+  c.kur();
+  await uygula(p, '2.0.46', '/* motor YENI */');
+  await c.saat.ilerle(60000);
+  assert.strictEqual(c.baslatilan.length, 0);
+  durum.module.checkUpdates.a.status = 'END';
+  await c.saat.ilerle(5000);
+  assert.strictEqual(c.baslatilan.length, 1);
+});
+
+test('döngü bekçisi: aynı sürüm için ikinci yeniden başlatma yok', async () => {
+  const p = paketKur();
+  await uygula(p, '2.0.47', '/* motor YENI */');
+  const c = sahne(p, { durum: okuyucu(), ls: { ['empp-g-yb:' + p.kok]: '2.0.47' } });
+  const d = c.kur();
+  await c.saat.ilerle(10000);
+  assert.strictEqual(c.baslatilan.length, 0);
+  assert.strictEqual(d.durum, 'yapildi');
+});
+
+test('bozuk örtü (nesne değişti) → yeniden başlatma YOK', async () => {
+  const p = paketKur();
+  const c = sahne(p, { durum: okuyucu() });
+  const d = c.kur();
+  await uygula(p, '2.0.48', '/* motor YENI */');
+  fs.writeFileSync(path.join(p.ortuKoku, kg.ORTU_NESNE, kg.sha256(Buffer.from('/* motor YENI */')) + '.js'), '/* KOTU */');
+  await c.saat.ilerle(10000);
+  assert.strictEqual(c.baslatilan.length, 0);
+  assert.strictEqual(d.durum, 'gecersiz');
+});
+
+test('kapsam: EMPP_G_CANLI_YENILEME=0, Windows, çerçeve → çalışmaz', () => {
+  const p = paketKur();
+  assert.strictEqual(sahne(p, { env: { EMPP_G_CANLI_YENILEME: '0' } }).kur().durum, 'kapali');
+  assert.strictEqual(sahne(p, { platform: 'win32' }).kur().durum, 'kapsam-disi');
+  const c = sahne(p, {});
+  c.W.top = {};
+  assert.strictEqual(c.kur().durum, 'cerceve');
+});
+
+test('fs-shim install köprüyü kurar (window.__emppGKopru) ve shim davranışı değişmez', () => {
+  const src = fs.readFileSync(path.join(__dirname, 'fs-shim.js'), 'utf8');
+  assert.match(src, /win\.__emppGKopru = gKopruKur\(/);
+  assert.match(src, /try \{ win\.__emppGKopru = gKopruKur\([^\n]*\} catch \(e\) \{\}/, 'köprü hatası shim\'i düşürmez');
+});
