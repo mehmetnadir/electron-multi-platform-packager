@@ -5,8 +5,9 @@
  * NEDEN (ölçüldü 21.10): Windows paketlerinin 42/42'si motor 03e8af70a0f3 (2026.9.12) taşıyordu;
  * kasanın `~/.empp-agent/motor/kanonik.json`'u eşitlenmiyordu (ProBook'un arsiv-esle.sh'ı var,
  * kasanın yok; kasa Mac'ten erişilemez). Kural: her Windows üretiminden önce motor + eşlik
- * CDN'den alınır ve `scripts/motor-kanonik-doldur.js --kaynak-url … --eslik-url …` ile kanonik
- * yazılır. CDN'e ulaşılamaz ya da sonuç doğrulanamazsa üretim DURUR ("kanonik doğrulanamadı") —
+ * CDN'den BİR KEZ alınır, geçici dosyaya yazılır ve `scripts/motor-kanonik-doldur.js --kaynak <dosya>
+ * --eslik <dosya>` ile kanonik yazılır (D3: doldur yeniden indirmez; kıyaslanan bayt = yazılan bayt).
+ * CDN'e ulaşılamaz ya da sonuç doğrulanamazsa üretim DURUR ("kanonik doğrulanamadı") —
  * eski motorla paket çıkmaz.
  *
  * Kaynak: G kanalının 72378 (LL2) kabuğu — G otomatik yayını kanonik motoru oraya koyar (ölçüldü:
@@ -14,6 +15,7 @@
  * Açma: `EMPP_WIN_KANONIK_ESITLE=1` (kasa `ortam.ps1`). Kapalıyken hiçbir şey yapmaz.
  */
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
@@ -91,12 +93,21 @@ async function esitle({ ayar = ayarlar(), getir = varsayilanGetir, doldur = vars
   } catch (e) {
     return { durum: 'dogrulanamadi', sebep: `sürüm üretilemedi: ${e.message}` };
   }
+  let gecici = null;
   try {
-    const cikti = await doldur(['--kaynak-url', motorUrl, '--eslik-url', eslikUrl, '--surum', surum,
+    gecici = fs.mkdtempSync(path.join(os.tmpdir(), 'kanonik-esitle-'));
+    const motorDosya = path.join(gecici, M.MOTOR_DOSYA_ADI);
+    const eslikDosya = path.join(gecici, ESLIK_AD);
+    fs.writeFileSync(motorDosya, motor);
+    fs.writeFileSync(eslikDosya, eslik);
+    const cikti = await doldur(['--kaynak', motorDosya, '--eslik', eslikDosya, '--surum', surum,
       '--hedef', path.dirname(ayar.kanonikYol)]);
     log(`kanonik eşitleme: ${cikti}`);
   } catch (e) {
     return { durum: 'dogrulanamadi', sebep: `motor-kanonik-doldur: ${String(e.message || e).slice(0, 200)}` };
+  } finally {
+    // Kendi açtığımız geçici dizin (kanonik hedefe atomik kopyalandı).
+    if (gecici) { try { fs.rmSync(gecici, { recursive: true, force: true }); } catch (e) { /* bilgi */ } }
   }
   const son = M.kanonikDogrulaEsz(ayar.kanonikYol);
   if (!son) return { durum: 'dogrulanamadi', sebep: 'yazılan kanonik doğrulanmadı' };

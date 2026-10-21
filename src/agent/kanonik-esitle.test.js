@@ -80,17 +80,29 @@ test('motor aynı ama eşlik farklı → güncel SAYILMAZ, doldur çağrılır',
   assert.equal(r.durum, 'esitlendi');
 });
 
-test('bayat yerel (2026.9.12) → doldur CDN adresleriyle + tarih sürümüyle çağrılır → "esitlendi"', async () => {
+test('bayat yerel (2026.9.12) → doldur İNDİRİLEN baytlarla (--kaynak/--eslik dosyası) + sürümle çağrılır → "esitlendi" [D3]', async () => {
   const o = ortam();
   const cagri = [];
+  const indirilen = [];
   const r = await K.esitle({
-    ayar: o.ayar, getir: cdn(CDN), simdi: () => new Date(2026, 9, 21, 16, 0),
-    doldur: async (arg) => { cagri.push(arg); kanonikYaz(o.d, MOTOR, ESLIK, '2026.10.21'); return 'tamam'; },
+    ayar: o.ayar, getir: async (u) => { indirilen.push(u); return cdn(CDN)(u); }, simdi: () => new Date(2026, 9, 21, 16, 0),
+    doldur: async (arg) => {
+      const al = (b) => arg[arg.indexOf(b) + 1];
+      cagri.push({ arg, motor: fs.readFileSync(al('--kaynak')), eslik: fs.readFileSync(al('--eslik')) });
+      kanonikYaz(o.d, MOTOR, ESLIK, '2026.10.21'); return 'tamam';
+    },
   });
   assert.equal(r.durum, 'esitlendi');
   assert.equal(r.surum, '2026.10.21');
-  assert.deepEqual(cagri, [['--kaynak-url', `${TABAN}/43e23fce2b7009474555a77.js`, '--eslik-url', `${TABAN}/${K.ESLIK_AD}`,
-    '--surum', '2026.10.21', '--hedef', o.d]]);
+  assert.equal(cagri.length, 1);
+  const { arg } = cagri[0];
+  assert.ok(!arg.includes('--kaynak-url') && !arg.includes('--eslik-url'), 'doldur yeniden indirmez');
+  assert.deepEqual(cagri[0].motor, MOTOR, 'doldur kıyaslanan motoru alır');
+  assert.deepEqual(cagri[0].eslik, ESLIK, 'doldur kıyaslanan eşliği alır');
+  assert.equal(path.basename(arg[arg.indexOf('--kaynak') + 1]), '43e23fce2b7009474555a77.js');
+  assert.deepEqual(arg.slice(arg.indexOf('--surum')), ['--surum', '2026.10.21', '--hedef', o.d]);
+  assert.equal(indirilen.filter((u) => u.endsWith('43e23fce2b7009474555a77.js')).length, 1, 'motor bir kez indirilir');
+  assert.ok(!fs.existsSync(path.dirname(arg[arg.indexOf('--kaynak') + 1])), 'geçici dizin kalmaz');
 });
 
 test('kanonik yok (ilk kurulum) → yine eşitlenir', async () => {
