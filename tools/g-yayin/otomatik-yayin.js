@@ -91,6 +91,8 @@ const VARSAYILAN_KABUK = '1.13.14';
 const YDS_YAYINCI = 'YDS Publishing';
 const YDS_TABAN = 'https://cdn.ydspublishing.com/guncelleme';
 const MOTOR_DOSYA_ADI = '43e23fce2b7009474555a77.js';
+/** Eşlik (companion) katman motoru: kancalı 43e23 bunu aynı klasörden yükler (`currentScript.src`). */
+const KATMAN_MOTOR_DOSYA_ADI = '2b111a3aee86ed32e95ac48.js';
 const LOG_YOLU = path.join(AJAN, 'log', 'g-otomatik.log');
 const DURUM_DIZINI = path.join(AJAN, 'g-otomatik');
 const KILIT_YOLU = path.join(DURUM_DIZINI, 'kilit');
@@ -395,7 +397,13 @@ function motorDizinleri(gecerli, zipGirdileri) {
   if (Array.isArray(zipGirdileri)) {
     const re = new RegExp(`^(book\\d+)/${MOTOR_DOSYA_ADI.replace(/\./g, '\\.')}$`);
     const d = zipGirdileri.map((y) => (re.exec(y) || [])[1]).filter(Boolean);
-    return { dizinler: [...new Set(d)].sort(dizinSirala), kaynak: 'yerel-build' };
+    const dizinler = [...new Set(d)].sort(dizinSirala);
+    // A1 düzeni (bookN yok; `kapak/index.html` `<base href="../">` ya da kök index.html): oynatıcı
+    // KÖK motoru yükler. bookN'li setlerde kökteki motor kullanılmaz (index.html onu yüklemez).
+    if (!dizinler.length && zipGirdileri.includes(MOTOR_DOSYA_ADI)) {
+      return { dizinler: [durum.KOK_ANAHTARI], kaynak: 'yerel-build' };
+    }
+    return { dizinler, kaynak: 'yerel-build' };
   }
   const k = kitaplarCoz(gecerli && gecerli.kitaplar) || [];
   const d = k.map((x) => Number(x.n)).filter((n) => Number.isInteger(n) && n > 0)
@@ -470,13 +478,18 @@ async function canliOku(taban, setKimligi, getir, acik) {
 }
 
 /** 4-5. canlı duruma göre seçim (saf). */
-function canliKarari(canli, dizinler, kanonikSha256) {
+function canliKarari(canli, dizinler, kanonikSha256, katmanSha256 = null) {
   if (canli.hata) return { karar: 'hata', sebep: canli.hata };
   if (canli.http === 404) return { karar: 'sec', sebep: 'ilk (canlı surum.json 404)' };
   const girdiler = (canli.manifest && canli.manifest.kabuk) || [];
   const kabuk = new Map(girdiler.map((g) => [g.yol, g.sha256]));
-  const farkli = dizinler.filter((d) => kabuk.get(`${d}/${MOTOR_DOSYA_ADI}`) !== kanonikSha256);
+  const farkli = dizinler.filter((d) => kabuk.get(durum.motorYolu(d)) !== kanonikSha256);
   if (farkli.length) return { karar: 'sec', sebep: `motor-farki(${farkli.join(',')})` };
+  const katmanFarki = katmanSha256
+    ? dizinler.filter((d) => kabuk.get(durum.katmanMotorYolu(d)) !== katmanSha256) : [];
+  if (katmanFarki.length) {
+    return { karar: 'sec', sebep: `katman-motor-farki(${katmanFarki.join(',')})` };
+  }
   if (canli.androidHttp !== 200) {
     return { karar: 'sec', sebep: `android-ucu-eksik(HTTP ${canli.androidHttp})` };
   }
@@ -485,12 +498,13 @@ function canliKarari(canli, dizinler, kanonikSha256) {
 
 /** Plan komutları: e2e'nin üç adımı açık hâliyle (üret → yükle --onayli → doğrula --uzak). */
 function komutlariKur({ setKimligi, taban, cikti, panel, paketSurum, ilk, dizinler, motorYolu,
-  tahminiSurum, menuKaynakYolu = null }) {
+  tahminiSurum, menuKaynakYolu = null, katmanYolu = null }) {
   const uret = ['yayinla', '--set-kimligi', setKimligi, '--taban', taban, '--cikti', cikti,
     '--panel', String(panel), '--onceki-surum', paketSurum,
     '--onceki-manifest', `${taban}/set/${setKimligi}/manifest.json`];
   if (ilk) uret.push('--ilk');
   for (const d of dizinler) uret.push('--motor', `${d}=${motorYolu}`);
+  if (katmanYolu) for (const d of dizinler) uret.push('--katman-motor', `${d}=${katmanYolu}`);
   if (menuKaynakYolu) uret.push('--menu-kaynak', menuKaynakYolu);
   uret.push('--anahtar-zinciri');
   return [
@@ -509,7 +523,8 @@ function komutMetni(arg) {
 /* ------------------------------------------------------------------ yerel kaynaklar */
 
 /** Kanonik motor: kanonik.json + dosya; sha256 öneki ve boyut tutmalı. Şüphede null. */
-function kanonikMotorOku(jsonYolu = KANONIK_MOTOR_JSON, dosyaYolu = KANONIK_MOTOR_DOSYA) {
+function kanonikMotorOku(jsonYolu = KANONIK_MOTOR_JSON, dosyaYolu = KANONIK_MOTOR_DOSYA,
+  katmanYolu = path.join(path.dirname(dosyaYolu), KATMAN_MOTOR_DOSYA_ADI)) {
   try {
     const j = JSON.parse(fs.readFileSync(jsonYolu, 'utf8'));
     const veri = fs.readFileSync(dosyaYolu);
@@ -518,7 +533,22 @@ function kanonikMotorOku(jsonYolu = KANONIK_MOTOR_JSON, dosyaYolu = KANONIK_MOTO
       return null;
     }
     if (j.boyut != null && Number(j.boyut) !== veri.length) return null;
-    return { sha12: j.sha12, sha256, boyut: veri.length, yol: dosyaYolu };
+    // Kancalı motor (gövdesi 2b111'in adını taşır) eşliksiz YAYINLANMAZ: eşlik kaydı
+    // (eslik[]: ad, sha12, boyut) ve dosyası tutmalı; tutmuyorsa kanonik YOK sayılır.
+    // Kancasız motorda eşlik aranmaz (katman: null → yalnız 43e23 yayınlanır).
+    const kancali = veri.includes(Buffer.from(KATMAN_MOTOR_DOSYA_ADI));
+    let katman = null;
+    if (kancali) {
+      const kayit = (Array.isArray(j.eslik) ? j.eslik : [])
+        .find((e) => e && e.ad === KATMAN_MOTOR_DOSYA_ADI);
+      if (!kayit || typeof kayit.sha12 !== 'string' || kayit.sha12.length !== 12) return null;
+      const kv = fs.readFileSync(katmanYolu);
+      const ks = crypto.createHash('sha256').update(kv).digest('hex');
+      if (!ks.startsWith(kayit.sha12)) return null;
+      if (kayit.boyut != null && Number(kayit.boyut) !== kv.length) return null;
+      katman = { sha12: kayit.sha12, sha256: ks, boyut: kv.length, yol: katmanYolu };
+    }
+    return { sha12: j.sha12, sha256, boyut: veri.length, yol: dosyaYolu, katman };
   } catch (e) {
     return null;
   }
@@ -741,7 +771,7 @@ async function setiDegerlendir(id, { a, db, kanonik, cikti, acik, ops }) {
   s.motorDizinKaynagi = mdz.kaynak;
   if (!mdz.dizinler.length) {
     return Object.assign(s, { karar: 'atla',
-      sebep: `bookN motoru yok (${mdz.kaynak}; A1 düzeni — kök motor G kapsamı dışında)` });
+      sebep: `motor yok (${mdz.kaynak}; ne bookN ne kök ${MOTOR_DOSYA_ADI})` });
   }
   s.paketSurum = paketSurumu(bs.gecerli, satirlar, kitap);
   s.canli = await canliOku(taban, id, ops.getir, acik);
@@ -757,7 +787,8 @@ async function setiDegerlendir(id, { a, db, kanonik, cikti, acik, ops }) {
       'index-android-shim-yok ile RED eder. Önce index düşüren sürüm: yayinla.js --dusur ' +
       'index.html (Nadir kararı)' });
   }
-  const ck = canliKarari(s.canli, mdz.dizinler, kanonik.sha256);
+  const ck = canliKarari(s.canli, mdz.dizinler, kanonik.sha256,
+    kanonik.katman ? kanonik.katman.sha256 : null);
   s.tur = ck.karar === 'sec' ? 'motor' : null;
   if (ck.karar !== 'hata') {
     // Menü: motor aynı olsa da build menüsü (kapak data: URI) canlı G'dekinden farklıysa SEÇ.
@@ -800,7 +831,8 @@ async function setiDegerlendir(id, { a, db, kanonik, cikti, acik, ops }) {
   s.tahminiSurum = gSurum.sonraki(panel, gSurum.enBuyuk([s.canli.surum, s.paketSurum]));
   s.komutlar = komutlariKur({ setKimligi: id, taban, cikti, panel, paketSurum: s.paketSurum,
     ilk: s.canli.http === 404, dizinler: s.tur === 'menu' ? [] : mdz.dizinler, motorYolu: kanonik.yol,
-    tahminiSurum: s.tahminiSurum, menuKaynakYolu: s.menuKaynakYolu || null });
+    tahminiSurum: s.tahminiSurum, menuKaynakYolu: s.menuKaynakYolu || null,
+    katmanYolu: s.tur === 'menu' || !kanonik.katman ? null : kanonik.katman.yol });
   s.plan = s.komutlar.map((k) => komutMetni(k.arg));
   return s;
 }
@@ -831,6 +863,7 @@ async function kos(a, ops = {}) {
   try {
     const kanonik = 'kanonik' in ops ? ops.kanonik : kanonikMotorOku();
     rapor.kanonikMotor = kanonik ? kanonik.sha12 : null;
+    rapor.kanonikKatman = kanonik && kanonik.katman ? kanonik.katman.sha12 : null;
     const db = await dbOku(a, ops.sql);
     const kimlikler = a.tumYds ? [...db.kitaplar.keys()] : a.setler.slice();
     kimlikler.sort((x, y) => Number(x) - Number(y));

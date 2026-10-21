@@ -17,15 +17,16 @@ test('sentinel: motor dosya adı motor-surumu.js ile aynı (tek kaynak kayması 
   assert.match(kaynak, new RegExp(`const MOTOR_DOSYA_ADI = '${M.replace('.', '\\.')}'`));
 });
 
-test('gYoluMu: yalnız index.html ve bookN/43e23…js', () => {
+test('gYoluMu: index.html, menü, bookN/43e23…js ve A1 kök motoru (kök 43e23/2b111)', () => {
   assert.equal(d.gYoluMu('index.html'), true);
   assert.equal(d.gYoluMu(`book12/${M}`), true);
+  assert.equal(d.gYoluMu(M), true, 'A1 kök motoru');
   for (const y of [
     'assets2/a.png',
     `book1/x/${M}`,
     `kitap1/${M}`,
     'book1/index.html',
-    M,
+    'baska-motor.js',
     '../index.html',
   ]) {
     assert.equal(d.gYoluMu(y), false, y);

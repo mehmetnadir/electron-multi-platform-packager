@@ -32,6 +32,7 @@ const { spawn } = require('child_process');
 const anahtar = require('./anahtar');
 const gSurum = require('./g-surum');
 const kg = require('../../src/runtime/kitap-guncelleyici');
+const durum = require('./durum');
 
 /** YDS Publishing hedefi: kova `ydsdigital`, taban = paketlerin claim `guncellemeTabani`'sı. */
 const YDS_HEDEF = Object.freeze({
@@ -160,7 +161,7 @@ async function yukle(a, ops = {}) {
   };
   for (const g of m.kabuk) {
     ekleYerel(`dosya/${g.yol}`, false);
-    ekleYerel(`${ANDROID_ONEK}dosya/${g.yol}`, false);
+    if (!durum.androidDisiMi(g.yol)) ekleYerel(`${ANDROID_ONEK}dosya/${g.yol}`, false);
   }
   for (const g of m.kitaplar || [])
     if (g.durum === 'ekle')

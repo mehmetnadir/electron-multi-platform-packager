@@ -7,7 +7,8 @@
  * R2'ye YAZMAZ; çıktı R2 anahtar düzenini birebir yansıtan yerel bir dizindir.
  *
  * Kapsam (Nadir 26.09): kök `index.html`, set bileşimi (kitap ekle/çıkar), her kitabın
- * `bookN/43e23fce2b7009474555a77.js` motoru. Set bileşimi MENÜYÜ de kapsar: `--ekle`/`--cikar`
+ * `bookN/43e23fce2b7009474555a77.js` motoru (+ `bookN/2b111….js` katman motoru, `--katman-motor`,
+ * 21.10; Android ucuna YAZILMAZ). Set bileşimi MENÜYÜ de kapsar: `--ekle`/`--cikar`
  * kurulu paketin menü dosyalarını tutarlı günceller (`menu.js`; taban `--menu-taban` ya da önceki
  * G durumu); menü biçimi tanınmazsa yayın RED. `--menu-kaynak <build.zip|dizin>` kitap kümesi
  * değişmeden menü içeriği (kapak data: URI) değişimini build baytlarıyla yayınlar
@@ -171,6 +172,7 @@ function argsAyristir(argv) {
     ilk: false,
     index: null,
     motorlar: {},
+    katmanMotorlar: {},
     ekle: {},
     cikar: [],
     dusur: [],
@@ -208,6 +210,9 @@ function argsAyristir(argv) {
     else if (b === '--motor') {
       const [k, v] = ciftAyir(deger(), b);
       a.motorlar[k] = v;
+    } else if (b === '--katman-motor') {
+      const [k, v] = ciftAyir(deger(), b);
+      a.katmanMotorlar[k] = v;
     } else if (b === '--ekle') {
       const [k, v] = ciftAyir(deger(), b);
       a.ekle[k] = v;
@@ -595,6 +600,27 @@ function kitapAdi(dizin, sha) {
   return `${dizin}-${sha.slice(0, 16)}.zip`;
 }
 
+/**
+ * Android ucunun manifesti. Android kapsamı dışındaki kabuk girdileri (`durum.androidDisiMi`:
+ * katman motoru) çıkarılır. Hiçbiri yoksa canonical `govde`/`imza` AYNEN döner (tek imza);
+ * varsa kalan alanlar aynı kalır, `kabuk` süzülür ve baytlar ayrıca imzalanır (`imza` verilmezse
+ * yalnız `govde` türetilir — doğrulayıcılar için).
+ * @returns {{farkli:boolean, kabuk:object[], govde:Buffer, imza:string|null}}
+ */
+function androidManifesti(manifest, govde, imza, an) {
+  const kabuk = (Array.isArray(manifest.kabuk) ? manifest.kabuk : []).filter(
+    (g) => !durum.androidDisiMi(g.yol),
+  );
+  if (kabuk.length === manifest.kabuk.length) return { farkli: false, kabuk, govde, imza };
+  const aGovde = Buffer.from(JSON.stringify({ ...manifest, kabuk }), 'utf8');
+  return {
+    farkli: true,
+    kabuk,
+    govde: aGovde,
+    imza: an ? anahtar.imzala(aGovde, an.ozel, an.acik) : null,
+  };
+}
+
 /* ------------------------------------------------------------------ yayınla */
 
 /**
@@ -664,6 +690,7 @@ async function yayinla(a, ops = {}) {
   // 4) Girdiler.
   const degisiklik = {
     motorlar: {},
+    katmanMotorlar: {},
     ekle: {},
     cikar: [...new Set(a.cikar || [])],
     dusur: [...new Set(a.dusur || [])],
@@ -679,6 +706,11 @@ async function yayinla(a, ops = {}) {
     const v = dosyaOku(y, `--motor ${d}`);
     degisiklik.motorlar[d] = { sha256: sha256(v), boyut: v.length };
     yazilacakKabuk.set(durum.motorYolu(d), v);
+  }
+  for (const [d, y] of Object.entries(a.katmanMotorlar || {})) {
+    const v = dosyaOku(y, `--katman-motor ${d}`);
+    degisiklik.katmanMotorlar[d] = { sha256: sha256(v), boyut: v.length };
+    yazilacakKabuk.set(durum.katmanMotorYolu(d), v);
   }
   const arsivler = new Map();
   for (const [d, y] of Object.entries(a.ekle || {})) {
@@ -810,6 +842,10 @@ async function yayinla(a, ops = {}) {
   const govde = Buffer.from(JSON.stringify(manifest), 'utf8');
   const imza = anahtar.imzala(govde, an.ozel, an.acik);
   const surumJson = Buffer.from(JSON.stringify({ surum, uretim, setKimligi }), 'utf8');
+  // Android ucu: Android kapsamı dışındaki girdi (katman motoru) android manifestinde YOK —
+  // istemci kapsam dışı tek girdide TÜM güncellemeyi reddeder. Fark yoksa canonical baytlar
+  // paylaşılır (eski davranış birebir); varsa AYNI anahtarla ayrıca imzalanır.
+  const android2 = androidManifesti(manifest, govde, imza, an);
 
   // 7) Yaz — sıra R2 yükleme sırasıyla aynı: içerik → sürüm arşivi → manifest → surum.json EN SON.
   const plan = [];
@@ -843,6 +879,7 @@ async function yayinla(a, ops = {}) {
     atomikYaz(hedef, v);
     ekle(2, `dosya/${yol}`, hedef, false);
     // Android G ucu — AYNI baytlar, ayrı R2 anahtarı (istemci kendi kökünden okur).
+    if (durum.androidDisiMi(yol)) continue;
     const androidHedef = path.join(setDizini, ANDROID_ONEKI, 'dosya', ...yol.split('/'));
     atomikYaz(androidHedef, v);
     ekle(2, `${ANDROID_ONEKI}/dosya/${yol}`, androidHedef, false);
@@ -868,8 +905,8 @@ async function yayinla(a, ops = {}) {
   );
   // Android G ucu — TEK imza paylaşılır: aynı govde/imza baytları android/ önekinde de durur.
   const androidDizini = path.join(setDizini, ANDROID_ONEKI);
-  atomikYaz(path.join(androidDizini, 'manifest.json'), govde);
-  atomikYaz(path.join(androidDizini, 'manifest.json' + kg.IMZA_UZANTI), imza);
+  atomikYaz(path.join(androidDizini, 'manifest.json'), android2.govde);
+  atomikYaz(path.join(androidDizini, 'manifest.json' + kg.IMZA_UZANTI), android2.imza);
   ekle(4, `${ANDROID_ONEKI}/manifest.json`, path.join(androidDizini, 'manifest.json'), false);
   ekle(
     4,
@@ -1070,14 +1107,21 @@ function ciktiDogrula({ cikti, setKimligi, acik }) {
   try {
     const aGovde = fs.readFileSync(path.join(androidDizini, 'manifest.json'));
     const aImza = fs.readFileSync(path.join(androidDizini, 'manifest.json' + kg.IMZA_UZANTI), 'utf8');
-    if (!aGovde.equals(govde) || aImza !== imza) {
-      hatalar.push('android/manifest.json(.sig) canonical manifestle birebir aynı değil');
+    const beklenen = androidManifesti(m, govde, imza, null);
+    if (!beklenen.farkli) {
+      if (!aGovde.equals(govde) || aImza !== imza) {
+        hatalar.push('android/manifest.json(.sig) canonical manifestle birebir aynı değil');
+      }
+    } else if (!aGovde.equals(beklenen.govde) || !anahtar.dogrula(aGovde, aImza, acik)) {
+      hatalar.push(
+        'android/manifest.json canonical manifestin Android-kapsamlı türevi değil ya da imzası geçersiz',
+      );
     }
   } catch (e) {
     hatalar.push(`android manifest ya da imza okunamadı: ${androidDizini}`);
   }
   for (const g of Array.isArray(m.kabuk) ? m.kabuk : []) {
-    if (!kg.kabukGirdisiGecerliMi(g) || !durum.gYoluMu(g.yol)) continue;
+    if (!kg.kabukGirdisiGecerliMi(g) || !durum.gYoluMu(g.yol) || durum.androidDisiMi(g.yol)) continue;
     const y = path.join(androidDizini, 'dosya', ...g.yol.split('/'));
     if (!fs.existsSync(y)) {
       yerelEksik.push(`${ANDROID_ONEKI}/dosya/${g.yol}`);
@@ -1181,8 +1225,15 @@ async function uzakDogrula({
     const aSurum = JSON.parse((await getirB(`${aKok}/surum.json`)).toString('utf8'));
     const aGovde = await getirB(`${aKok}/manifest.json`);
     const aImza = (await getirB(`${aKok}/manifest.json${kg.IMZA_UZANTI}`)).toString('utf8');
-    if (!aGovde.equals(govde) || aImza !== imza)
-      hatalar.push(`${ANDROID_ONEKI}/manifest.json(.sig) canonical manifestle birebir aynı değil`);
+    const beklenen = androidManifesti(m, govde, imza, null);
+    if (!beklenen.farkli) {
+      if (!aGovde.equals(govde) || aImza !== imza)
+        hatalar.push(`${ANDROID_ONEKI}/manifest.json(.sig) canonical manifestle birebir aynı değil`);
+    } else if (!aGovde.equals(beklenen.govde) || !anahtar.dogrula(aGovde, aImza, acik)) {
+      hatalar.push(
+        `${ANDROID_ONEKI}/manifest.json canonical manifestin Android-kapsamlı türevi değil ya da imzası geçersiz`,
+      );
+    }
     if (!aSurum || aSurum.surum !== m.surum)
       hatalar.push(
         `${ANDROID_ONEKI}/surum.json (${aSurum && aSurum.surum}) ≠ manifest (${m.surum})`,
@@ -1191,7 +1242,7 @@ async function uzakDogrula({
     hatalar.push(`${ANDROID_ONEKI} ucu: ${e.message}`);
   }
   for (const g of Array.isArray(m.kabuk) ? m.kabuk : []) {
-    if (!kg.kabukGirdisiGecerliMi(g) || !durum.gYoluMu(g.yol)) continue;
+    if (!kg.kabukGirdisiGecerliMi(g) || !durum.gYoluMu(g.yol) || durum.androidDisiMi(g.yol)) continue;
     try {
       const v = await getirB(`${aKok}/dosya/${g.yol.split('/').map(encodeURIComponent).join('/')}`);
       if (v.length !== g.boyut || sha256(v) !== g.sha256)
@@ -1309,6 +1360,7 @@ module.exports = {
   ANDROID_DONUK_DOSYASI,
   androidEklemeKapisi,
   androidDurumu,
+  androidManifesti,
   MANIFEST_SEMASI,
   KANAL,
   R2_ONEKI,

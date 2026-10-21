@@ -22,6 +22,14 @@
 const kg = require('../../src/runtime/kitap-guncelleyici');
 
 const MOTOR_DOSYA_ADI = '43e23fce2b7009474555a77.js';
+/**
+ * KATMAN MOTORU (21.10): kancalı 43e23 (okuyucu, üst pencere) bu dosyayı KENDİ KLASÖRÜNDEN yükler
+ * (`currentScript.src` klasörü + ad). Kitap-içi `htmletk/.../etk/43e23` iframe'dedir; kanca orada
+ * sessiz çıkar — yalnız `bookN/` ana klasörü gerekir. Android istemcisi bu yolu KAPSAM DIŞI sayıp
+ * TÜM güncellemeyi reddeder (`empp-g-istemci.js kapsamSinifi`); bu yüzden Android ucuna YAZILMAZ
+ * (`androidDisiMi`).
+ */
+const KATMAN_MOTOR_DOSYA_ADI = '2b111a3aee86ed32e95ac48.js';
 const INDEX_YOLU = 'index.html';
 /**
  * Web-Z (sf425) menü dosyaları — kartlar `index.html`'den DEĞİL bunlardan çizilir
@@ -41,15 +49,37 @@ function siraliAnahtar(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/** Yol G kapsamında mı: `index.html`, menü dosyası (`MENU_YOLLARI`) ya da `bookN/43e23….js`. */
+/**
+ * Motor konumu anahtarı: `bookN` (kitap ana klasörü) ya da `kok` (paket kökü). A1 düzeninde
+ * (tek motorlu setler, bookN yok) motoru `kapak/index.html` `<base href="../">` ile KÖKTEN yükler;
+ * bookN setlerinde `bookN/index.html` kendi klasöründen yükler (kök kopya yüklenmez — 21.10 ölçüm).
+ */
+const KOK_ANAHTARI = 'kok';
+
+/** Yol G kapsamında mı: `index.html`, menü dosyası (`MENU_YOLLARI`), `bookN/` ya da kökte motor/katman. */
 function gYoluMu(yol) {
   if (yol === INDEX_YOLU || MENU_YOLLARI.includes(yol)) return true;
   const p = String(yol).split('/');
-  return p.length === 2 && KITAP_DIZIN_DESENI.test(p[0]) && p[1] === MOTOR_DOSYA_ADI;
+  if (p.length === 1) return p[0] === MOTOR_DOSYA_ADI || p[0] === KATMAN_MOTOR_DOSYA_ADI;
+  return (
+    p.length === 2 &&
+    KITAP_DIZIN_DESENI.test(p[0]) &&
+    (p[1] === MOTOR_DOSYA_ADI || p[1] === KATMAN_MOTOR_DOSYA_ADI)
+  );
 }
 
 function motorYolu(dizin) {
-  return `${dizin}/${MOTOR_DOSYA_ADI}`;
+  return dizin === KOK_ANAHTARI ? MOTOR_DOSYA_ADI : `${dizin}/${MOTOR_DOSYA_ADI}`;
+}
+
+function katmanMotorYolu(dizin) {
+  return dizin === KOK_ANAHTARI ? KATMAN_MOTOR_DOSYA_ADI : `${dizin}/${KATMAN_MOTOR_DOSYA_ADI}`;
+}
+
+/** Bu G yolu Android ucuna YAZILMAZ mı (Android istemcisi kapsam dışı sayıp güncellemeyi reddeder)? */
+function androidDisiMi(yol) {
+  const p = String(yol).split('/');
+  return p.length === 2 && KITAP_DIZIN_DESENI.test(p[0]) && p[1] === KATMAN_MOTOR_DOSYA_ADI;
 }
 
 function ozetGecerliMi(o) {
@@ -65,6 +95,14 @@ function ozetGecerliMi(o) {
 function kitapDiziniDenetle(d, ne) {
   if (typeof d !== 'string' || !KITAP_DIZIN_DESENI.test(d)) {
     throw new Error(`${ne}: kitap dizini book<N> biçiminde olmalı: ${JSON.stringify(d)}`);
+  }
+}
+
+/** Motor konumu: `bookN` ya da `kok` (bkz. `KOK_ANAHTARI`). */
+function motorKonumuDenetle(d, ne) {
+  if (d === KOK_ANAHTARI) return;
+  if (typeof d !== 'string' || !KITAP_DIZIN_DESENI.test(d)) {
+    throw new Error(`${ne}: konum book<N> ya da kok olmalı: ${JSON.stringify(d)}`);
   }
 }
 
@@ -140,6 +178,7 @@ function oncekiDurum(onceki) {
  * @param {object} d  değişiklikler:
  *   `index`    {sha256, boyut} | undefined
  *   `motorlar` {bookN: {sha256, boyut}}
+ *   `katmanMotorlar` {bookN: {sha256, boyut}} — `bookN/2b111….js` (katman motoru, `--katman-motor`)
  *   `ekle`     {bookN: {kaynak, sha256, boyut}}
  *   `cikar`    [bookN]
  *   `menu`     {<MENU_YOLLARI'ndan yol>: {sha256, boyut}} — `--ekle`/`--cikar`'ın menüye yansıması
@@ -153,12 +192,14 @@ function oncekiDurum(onceki) {
 function birlestir(onceki, d) {
   const deg = d || {};
   const motorlar = deg.motorlar || {};
+  const katmanMotorlar = deg.katmanMotorlar || {};
   const ekle = deg.ekle || {};
   const cikar = Array.isArray(deg.cikar) ? deg.cikar : [];
   const menu = deg.menu || {};
   const dusur = Array.isArray(deg.dusur) ? [...new Set(deg.dusur)] : [];
 
-  for (const k of Object.keys(motorlar)) kitapDiziniDenetle(k, '--motor');
+  for (const k of Object.keys(motorlar)) motorKonumuDenetle(k, '--motor');
+  for (const k of Object.keys(katmanMotorlar)) motorKonumuDenetle(k, '--katman-motor');
   for (const k of Object.keys(ekle)) kitapDiziniDenetle(k, '--ekle');
   for (const k of cikar) kitapDiziniDenetle(k, '--cikar');
   const cikarKume = new Set(cikar);
@@ -168,9 +209,15 @@ function birlestir(onceki, d) {
   for (const k of Object.keys(motorlar)) {
     if (cikarKume.has(k)) throw new Error(`${k} çıkarılıyor; aynı yayında motoru güncellenemez`);
   }
+  for (const k of Object.keys(katmanMotorlar)) {
+    if (cikarKume.has(k))
+      throw new Error(`${k} çıkarılıyor; aynı yayında katman motoru güncellenemez`);
+  }
   if (deg.index !== undefined && !ozetGecerliMi(deg.index)) throw new Error('index özeti bozuk');
   for (const [k, v] of Object.entries(motorlar))
     if (!ozetGecerliMi(v)) throw new Error(`${k} motor özeti bozuk`);
+  for (const [k, v] of Object.entries(katmanMotorlar))
+    if (!ozetGecerliMi(v)) throw new Error(`${k} katman motoru özeti bozuk`);
   for (const [y, v] of Object.entries(menu)) {
     if (!MENU_YOLLARI.includes(y)) throw new Error(`menü yolu G kapsamında değil: ${y}`);
     if (!ozetGecerliMi(v)) throw new Error(`${y} menü özeti bozuk`);
@@ -180,6 +227,7 @@ function birlestir(onceki, d) {
     const yazilan =
       (y === INDEX_YOLU && deg.index !== undefined) ||
       Object.keys(motorlar).some((k) => motorYolu(k) === y) ||
+      Object.keys(katmanMotorlar).some((k) => katmanMotorYolu(k) === y) ||
       Object.prototype.hasOwnProperty.call(menu, y);
     if (yazilan) throw new Error(`--dusur ${y}: aynı yayında yeniden yazılıyor (çelişki)`);
   }
@@ -202,6 +250,7 @@ function birlestir(onceki, d) {
   if (
     deg.index === undefined &&
     !Object.keys(motorlar).length &&
+    !Object.keys(katmanMotorlar).length &&
     !Object.keys(ekle).length &&
     !cikar.length &&
     !Object.keys(menu).length &&
@@ -224,6 +273,7 @@ function birlestir(onceki, d) {
   for (const k of cikar) {
     kitaplar.set(k, { dizin: k, durum: 'cikar' });
     kabuk.delete(motorYolu(k));
+    kabuk.delete(katmanMotorYolu(k));
   }
   for (const [k, v] of Object.entries(ekle)) {
     const kayit = {
@@ -245,6 +295,9 @@ function birlestir(onceki, d) {
     kabuk.set(INDEX_YOLU, { yol: INDEX_YOLU, sha256: deg.index.sha256, boyut: deg.index.boyut });
   for (const [k, v] of Object.entries(motorlar)) {
     kabuk.set(motorYolu(k), { yol: motorYolu(k), sha256: v.sha256, boyut: v.boyut });
+  }
+  for (const [k, v] of Object.entries(katmanMotorlar)) {
+    kabuk.set(katmanMotorYolu(k), { yol: katmanMotorYolu(k), sha256: v.sha256, boyut: v.boyut });
   }
   for (const [y, v] of Object.entries(menu)) {
     kabuk.set(y, { yol: y, sha256: v.sha256, boyut: v.boyut });
@@ -277,6 +330,8 @@ function birlestir(onceki, d) {
 
 module.exports = {
   MOTOR_DOSYA_ADI,
+  KATMAN_MOTOR_DOSYA_ADI,
+  KOK_ANAHTARI,
   INDEX_YOLU,
   MENU_WEBZ_YAMA,
   MENU_WEBZ_AYAR,
@@ -285,6 +340,8 @@ module.exports = {
   KITAP_DIZIN_DESENI,
   gYoluMu,
   motorYolu,
+  katmanMotorYolu,
+  androidDisiMi,
   dosyaGirdisiGecerliMi,
   dosyalarGecerliMi,
   oncekiDurum,

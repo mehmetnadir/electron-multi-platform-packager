@@ -15,6 +15,8 @@ const oy = require('./otomatik-yayin');
 const anahtar = require('./anahtar');
 
 const MOTOR = '43e23fce2b7009474555a77.js';
+const KATMAN = '2b111a3aee86ed32e95ac48.js';
+const KATMAN_SHA = 'edda08373b53' + 'b'.repeat(52);
 const KANONIK_SHA = '03e8af70a0f3' + 'a'.repeat(52);
 const KANONIK = { sha12: '03e8af70a0f3', sha256: KANONIK_SHA, boyut: 548196,
   yol: '/x/motor/' + MOTOR };
@@ -96,10 +98,15 @@ function sahteGetir(tablo) {
 }
 
 function canliTablo(id, { surum = '2.25.8', motorSha = KANONIK_SHA, android = true,
-  index = null } = {}) {
+  index = null, katmanSha = null } = {}) {
   const kok = `${TABAN}/set/${id}`;
   const kabuk = [1, 2, 3, 4].map((n) => ({ yol: `book${n}/${MOTOR}`, sha256: motorSha,
     boyut: 548196 }));
+  if (katmanSha) {
+    for (const n of [1, 2, 3, 4]) {
+      kabuk.push({ yol: `book${n}/${KATMAN}`, sha256: katmanSha, boyut: 352602 });
+    }
+  }
   if (index !== null) {
     kabuk.push({ yol: 'index.html', sha256: 'd'.repeat(64), boyut: index.length });
   }
@@ -177,11 +184,15 @@ test('paketSurumu: 2.<build paneli>.<en büyük sayaç>', () => {
   assert.equal(oy.paketSurumu(g, satir, { set_paket_sayaci: '7' }), '2.25.11');
 });
 
-test('motorDizinleri: yerel build listesi kesin (A1 → boş), yoksa DB n', () => {
+test('motorDizinleri: yerel build listesi kesin (A1 → kok), yoksa DB n', () => {
   const zip = [`book1/${MOTOR}`, `book3/${MOTOR}`, `book1/assets/1/etk/${MOTOR}`, MOTOR];
   assert.deepEqual(oy.motorDizinleri({ kitaplar: KITAPLAR4 }, zip).dizinler, ['book1', 'book3']);
+  // A1 düzeni: bookN yok, kökte motor → kök (oynatıcı kök motoru yükler).
   const a1 = oy.motorDizinleri({ kitaplar: KITAPLAR4 }, [MOTOR, 'kapak/index.html']);
-  assert.deepEqual(a1.dizinler, []);
+  assert.deepEqual(a1.dizinler, ['kok']);
+  // Hiç motor yoksa boş (kök de bookN de).
+  const yok = oy.motorDizinleri({ kitaplar: KITAPLAR4 }, ['kapak/index.html', 'main.html']);
+  assert.deepEqual(yok.dizinler, []);
   const db = oy.motorDizinleri({ kitaplar: KITAPLAR4 }, null);
   assert.deepEqual(db, { dizinler: ['book1', 'book2', 'book3', 'book4'], kaynak: 'db-kitaplar' });
 });
@@ -604,4 +615,139 @@ test('sentetik set id: menü panel listesinden kurulamıyorsa açık sebeple atl
   });
   assert.equal(r.setler[0].karar, 'atla');
   assert.match(r.setler[0].sebep, /sentetik set — menü panel listesinden kurulamadı/);
+});
+
+/* ------------------------------------------------ katman motoru (2b111) ve kök (A1) */
+
+function sha256Hex(v) {
+  return crypto.createHash('sha256').update(v).digest('hex');
+}
+
+/** Geçici motor dizini: kancalı/kancasız 43e23 + eşlik + kanonik.json. */
+function motorDizini({ kancali = true, eslik = 'dogru', katmanIcerik = 'katman motoru içeriği' } = {}) {
+  const d = geciciDizin();
+  const motor = Buffer.from(kancali ? `motor ${KATMAN} kancası` : 'motor kancasız');
+  const katman = Buffer.from(katmanIcerik);
+  fs.writeFileSync(path.join(d, MOTOR), motor);
+  fs.writeFileSync(path.join(d, KATMAN), katman);
+  const gercek = Buffer.from('katman motoru içeriği');
+  const kayit = { ad: KATMAN, sha12: sha256Hex(gercek).slice(0, 12), boyut: gercek.length };
+  const json = { sha12: sha256Hex(motor).slice(0, 12), boyut: motor.length };
+  if (eslik === 'dogru') json.eslik = [kayit];
+  else if (eslik === 'sha-yanlis') json.eslik = [{ ...kayit, sha12: '000000000000' }];
+  else if (eslik === 'boyut-yanlis') json.eslik = [{ ...kayit, boyut: kayit.boyut + 1 }];
+  else if (eslik === 'baska-ad') json.eslik = [{ ...kayit, ad: 'baska.js' }];
+  fs.writeFileSync(path.join(d, 'kanonik.json'), JSON.stringify(json));
+  return { d, json: path.join(d, 'kanonik.json'), dosya: path.join(d, MOTOR),
+    katmanYolu: path.join(d, KATMAN), katmanSha: sha256Hex(katman) };
+}
+
+test('kanonikMotorOku: kancalı motor eşlik (2b111) kaydı ve dosyasıyla birlikte okunur', () => {
+  const m = motorDizini();
+  const k = oy.kanonikMotorOku(m.json, m.dosya);
+  assert.ok(k);
+  assert.equal(k.katman.sha256, m.katmanSha);
+  assert.equal(k.katman.yol, m.katmanYolu);
+  assert.equal(k.katman.sha12, m.katmanSha.slice(0, 12));
+});
+
+test('kanonikMotorOku: kancalı motorda eşlik yok/yanlış/bozuk → kanonik YOK (null)', () => {
+  for (const eslik of ['yok', 'sha-yanlis', 'boyut-yanlis', 'baska-ad']) {
+    const m = motorDizini({ eslik });
+    assert.equal(oy.kanonikMotorOku(m.json, m.dosya), null, eslik);
+  }
+  // Kayıt doğru ama dosya içeriği değişmiş (sha12 tutmaz).
+  const b = motorDizini({ katmanIcerik: 'başka içerik' });
+  assert.equal(oy.kanonikMotorOku(b.json, b.dosya), null);
+  // Eşlik dosyası hiç yok.
+  const y = motorDizini();
+  fs.unlinkSync(y.katmanYolu);
+  assert.equal(oy.kanonikMotorOku(y.json, y.dosya), null);
+});
+
+test('kanonikMotorOku: kancasız motorda eşlik aranmaz (katman null, eski davranış)', () => {
+  const m = motorDizini({ kancali: false, eslik: 'yok' });
+  const k = oy.kanonikMotorOku(m.json, m.dosya);
+  assert.ok(k);
+  assert.equal(k.katman, null);
+});
+
+function canliKabuk(girdiler) {
+  return { http: 200, surum: '2.0.5', hata: null, androidHttp: 200,
+    manifest: { kabuk: girdiler.map(([yol, sha256]) => ({ yol, sha256 })) } };
+}
+
+test('canliKarari: katman sha256 de kanonik olmalı (bookN ve kok); katmansız → eski karar', () => {
+  const tam = canliKabuk([[`book1/${MOTOR}`, KANONIK_SHA], [`book1/${KATMAN}`, KATMAN_SHA]]);
+  assert.equal(oy.canliKarari(tam, ['book1'], KANONIK_SHA, KATMAN_SHA).karar, 'guncel');
+  // Motor kanonik ama katman girdisi canlıda yok → seç.
+  const eksik = canliKabuk([[`book1/${MOTOR}`, KANONIK_SHA]]);
+  const e = oy.canliKarari(eksik, ['book1'], KANONIK_SHA, KATMAN_SHA);
+  assert.equal(e.karar, 'sec');
+  assert.match(e.sebep, /^katman-motor-farki\(book1\)$/);
+  // Katman başka hash → seç.
+  const eski = canliKabuk([[`book1/${MOTOR}`, KANONIK_SHA], [`book1/${KATMAN}`, 'f'.repeat(64)]]);
+  assert.equal(oy.canliKarari(eski, ['book1'], KANONIK_SHA, KATMAN_SHA).karar, 'sec');
+  // Kancasız kanonik (katman sha yok): eski davranış, katman girdisi aranmaz.
+  assert.equal(oy.canliKarari(eksik, ['book1'], KANONIK_SHA).karar, 'guncel');
+  // Kök (A1): yollar dizinsiz.
+  const kok = canliKabuk([[MOTOR, KANONIK_SHA], [KATMAN, KATMAN_SHA]]);
+  assert.equal(oy.canliKarari(kok, ['kok'], KANONIK_SHA, KATMAN_SHA).karar, 'guncel');
+  const kokEksik = canliKabuk([[MOTOR, KANONIK_SHA]]);
+  assert.match(oy.canliKarari(kokEksik, ['kok'], KANONIK_SHA, KATMAN_SHA).sebep,
+    /katman-motor-farki\(kok\)/);
+  // Motor önce denetlenir (ikisi de farklıysa sebep motor-farki).
+  const ikisi = canliKabuk([[`book1/${MOTOR}`, 'e'.repeat(64)]]);
+  assert.match(oy.canliKarari(ikisi, ['book1'], KANONIK_SHA, KATMAN_SHA).sebep, /^motor-farki/);
+});
+
+test('komutlariKur: --katman-motor her dizine; yayinla ayrıştırıcısı bookN ve kok kabul eder', () => {
+  const y = require('./yayinla');
+  const k = oy.komutlariKur({ setKimligi: '45550', taban: TABAN, cikti: '/x', panel: 25,
+    paketSurum: '2.25.7', ilk: false, dizinler: ['book1', 'kok'], motorYolu: '/m.js',
+    tahminiSurum: '2.25.9', katmanYolu: '/k.js' });
+  const u = y.argsAyristir(k[0].arg);
+  assert.deepEqual(u.motorlar, { book1: '/m.js', kok: '/m.js' });
+  assert.deepEqual(u.katmanMotorlar, { book1: '/k.js', kok: '/k.js' });
+  // Katman yolu yoksa (kancasız kanonik ya da yalnız menü yayını) bayrak üretilmez.
+  const s = oy.komutlariKur({ setKimligi: '45550', taban: TABAN, cikti: '/x', panel: 25,
+    paketSurum: '2.25.7', ilk: false, dizinler: ['book1'], motorYolu: '/m.js',
+    tahminiSurum: '2.25.9' });
+  assert.equal(s[0].arg.includes('--katman-motor'), false);
+  assert.deepEqual(y.argsAyristir(s[0].arg).katmanMotorlar, {});
+});
+
+const KANONIK_KATMANLI = { ...KANONIK, katman: { sha12: KATMAN_SHA.slice(0, 12),
+  sha256: KATMAN_SHA, boyut: 352602, yol: '/x/motor/' + KATMAN } };
+
+test('kos: A1 seti (bookN yok, kökte motor) artık atlanmaz → kok + --katman-motor planı', async () => {
+  const { ops } = ortam({ kanonik: KANONIK_KATMANLI,
+    zipListe: [MOTOR, 'kapak/index.html', 'index.html'] });
+  const r = await oy.kos(oy.argsAyristir(['45550'], {}),
+    { ...ops, getir: sahteGetir({}), sql: sahteSql() });
+  const s = r.setler[0];
+  assert.equal(s.karar, 'sec');
+  assert.deepEqual(s.motorDizinleri, ['kok']);
+  assert.equal(r.kanonikKatman, KATMAN_SHA.slice(0, 12));
+  const uret = s.plan[0];
+  assert.ok(uret.includes(`--motor kok=/x/motor/${MOTOR}`), uret);
+  assert.ok(uret.includes(`--katman-motor kok=/x/motor/${KATMAN}`), uret);
+});
+
+test('kos: bookN seti motoru güncel ama katman canlıda yok → seçilir (katman-motor-farki)', async () => {
+  const { ops } = ortam({ kanonik: KANONIK_KATMANLI,
+    zipListe: [`book1/${MOTOR}`, `book2/${MOTOR}`, MOTOR] });
+  const eksik = await oy.kos(oy.argsAyristir(['45550'], {}),
+    { ...ops, getir: sahteGetir(canliTablo('45550')), sql: sahteSql() });
+  assert.equal(eksik.setler[0].karar, 'sec');
+  assert.match(eksik.setler[0].sebep, /^katman-motor-farki\(book1,book2\)/);
+  assert.ok(eksik.setler[0].plan[0].includes(`--katman-motor book2=/x/motor/${KATMAN}`));
+  assert.equal(eksik.setler[0].plan[0].includes('kok='), false, 'bookN setinde kök yayınlanmaz');
+  // Katman da canlıda kanonikse güncel.
+  const { ops: ops2 } = ortam({ kanonik: KANONIK_KATMANLI,
+    zipListe: [`book1/${MOTOR}`, `book2/${MOTOR}`, MOTOR] });
+  const tam = await oy.kos(oy.argsAyristir(['45550'], {}),
+    { ...ops2, getir: sahteGetir(canliTablo('45550', { katmanSha: KATMAN_SHA })),
+      sql: sahteSql() });
+  assert.equal(tam.setler[0].karar, 'guncel');
 });
