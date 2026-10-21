@@ -87,7 +87,12 @@ function surumSec({ elle, tarih, sha12, onceki }) {
   return surum;
 }
 
-/** Yeni kanonik.json gövdesi. `eslik` yalnız doluysa yazılır. SAF. */
+/**
+ * Yeni kanonik.json gövdesi. `eslik` yalnız doluysa yazılır. SAF.
+ * Önceki `gManifest` (kasa eşitlemesinin yeniden oynatma çapası, `src/agent/kanonik-esitle.js` O4)
+ * AYNEN taşınır (2. inceleme Ö1): elle doldurma ya da eşitleme ortasında çökme çapayı silerse aynı
+ * setin eski imzalı manifesti yeniden kabul edilirdi. Çapayı yalnız kanonik-esitle ilerletir.
+ */
 function kanonikKur({ sha12, boyut, surum, surumKaynagi, kaynak, onceki, zaman, eslik }) {
   const surumler = { ...((onceki && onceki.surumler) || {}) };
   if (onceki && onceki.sha12 && onceki.surum) surumler[onceki.sha12] = onceki.surum;
@@ -95,6 +100,7 @@ function kanonikKur({ sha12, boyut, surum, surumKaynagi, kaynak, onceki, zaman, 
   const govde = { sha12, surum, surumKaynagi: surumKaynagi || 'derleme-tarihi', boyut, kaynak,
     yazildi: zaman, surumler };
   if (Array.isArray(eslik) && eslik.length) govde.eslik = eslik;
+  if (onceki && onceki.gManifest && typeof onceki.gManifest === 'object') govde.gManifest = onceki.gManifest;
   return govde;
 }
 

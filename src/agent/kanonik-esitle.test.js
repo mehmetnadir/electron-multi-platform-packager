@@ -297,3 +297,98 @@ test('kasa ortam.ps1 eşitlemeyi AÇMAZ (E2: imzalı manifest doğrulaması gele
   const s = fs.readFileSync(path.join(__dirname, '..', '..', 'tools/windows/kasa-ajan/ortam.ps1'), 'utf8');
   assert.doesNotMatch(s, /^\s*\$env:EMPP_WIN_KANONIK_ESITLE\s*=/m);
 });
+
+// ---------------------------------------------------------------------------
+// 2. inceleme Ö1 + Ö2 (21.10): çapa elle doldurmada korunur; yazım doğrulanamazsa önceki kanonik geri.
+// ---------------------------------------------------------------------------
+const MOTOR_SURUMU = require('../packaging/motor-surumu');
+const MOTOR_AD = '43e23fce2b7009474555a77.js';
+
+test('Ö1: kasada elle doldurmadan sonra aynı günün eski imzalı manifesti yeniden oynatılamaz [GÜVENLİK]', async () => {
+  const o = ortam();
+  const { ana } = require('../../scripts/motor-kanonik-doldur');
+  const SIM = 'var s="createKeyboardWriteActivity kbwrite completionAction regions answerKeysVisible";';
+  const kancali = (n) => Buffer.from(`${SIM}\n;var __q8h=${n},m="${K.ESLIK_AD}";\n`);
+  const E = Buffer.from('var katman=1;\n');
+  const [V0, V1, V2] = [kancali(0), kancali(1), kancali(2)];
+  const cdnKur = (motor, surum, onceki) => ({ [`${TABAN}/${MOTOR_AD}`]: motor, [`${TABAN}/${K.ESLIK_AD}`]: E,
+    ...manifestKur({ motor, eslik: E, surum, onceki, uretim: '2026-11-05T10:00:00Z' }) });
+  const gercekDoldur = async (arg) => { ana(arg); return ''; };
+  const oku = () => JSON.parse(fs.readFileSync(o.ayar.kanonikYol, 'utf8'));
+  const r1 = await K.esitle({ ayar: o.ayar, getir: cdn(cdnKur(V1, '2.0.21', '2.0.20')), doldur: gercekDoldur });
+  assert.equal(r1.durum, 'esitlendi', r1.sebep);
+  assert.deepEqual(oku().gManifest, { set: '72378', surum: '2.0.21', onceki: '2.0.20' });
+  // Kasada elle doldurma (aynı gün, başka motor).
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'elle-doldur-'));
+  fs.writeFileSync(path.join(d, MOTOR_AD), V2);
+  fs.writeFileSync(path.join(d, K.ESLIK_AD), E);
+  ana(['--kaynak', path.join(d, MOTOR_AD), '--hedef', o.d, '--surum', '2026.11.5.1']);
+  assert.deepEqual(oku().gManifest, { set: '72378', surum: '2.0.21', onceki: '2.0.20' }, 'çapa silinmedi');
+  // CDN'e aynı günün eski (2.0.20) imzalı manifesti + eski motor konur.
+  const r3 = await K.esitle({ ayar: o.ayar, getir: cdn(cdnKur(V0, '2.0.20', '2.0.19')), doldur: gercekDoldur });
+  assert.equal(r3.durum, 'dogrulanamadi', JSON.stringify(r3));
+  assert.equal(r3.tur, 'yeniden-oynatma');
+  assert.equal(oku().sha12, sha12(V2), 'kanonik eski motora geri sarılmadı');
+});
+
+test('Ö2: doldur merkezle eşleşmeyen motor yazarsa önceki kanonik (json + motor) geri konur', async () => {
+  const o = ortam();
+  const once = fs.readFileSync(o.ayar.kanonikYol);
+  const BASKA = Buffer.from('/* başka */ var z = 9; /* kanca: 2b111a3aee86ed32e95ac48.js */\n');
+  const r = await K.esitle({ ayar: o.ayar, getir: cdn(CDN),
+    doldur: async () => { kanonikYaz(o.d, BASKA, ESLIK, '2026.10.21'); return ''; } });
+  assert.equal(r.durum, 'dogrulanamadi');
+  assert.equal(r.tur, 'uyusmazlik');
+  assert.match(r.sebep, /önceki kanonik geri kondu/);
+  assert.deepEqual(fs.readFileSync(o.ayar.kanonikYol), once);
+  assert.deepEqual(fs.readFileSync(path.join(o.d, MOTOR_AD)), ESKI_MOTOR);
+  assert.equal(MOTOR_SURUMU.kanonikDogrulaEsz(o.ayar.kanonikYol).sha12, sha12(ESKI_MOTOR));
+});
+
+test('Ö2: doldur yarıda düşerse (motor yazıldı, kanonik.json yazılmadı) önceki kanonik geçerli kalır', async () => {
+  const o = ortam();
+  const r = await K.esitle({ ayar: o.ayar, getir: cdn(CDN), doldur: async () => {
+    fs.writeFileSync(path.join(o.d, MOTOR_AD), MOTOR);
+    throw new Error('HATA: çöktü');
+  } });
+  assert.equal(r.durum, 'dogrulanamadi');
+  assert.equal(r.tur, 'doldur');
+  assert.match(r.sebep, /çöktü; önceki kanonik geri kondu/);
+  assert.deepEqual(fs.readFileSync(path.join(o.d, MOTOR_AD)), ESKI_MOTOR);
+  assert.equal(MOTOR_SURUMU.kanonikDogrulaEsz(o.ayar.kanonikYol).sha12, sha12(ESKI_MOTOR));
+});
+
+test('Ö2: önceki kanonik yoksa (ilk kurulum) uyuşmayan kanonik.json yana alınır, kanonik YOK sayılır', async () => {
+  const o = ortam({ eski: false });
+  const BASKA = Buffer.from('/* başka */ var z = 8; /* kanca: 2b111a3aee86ed32e95ac48.js */\n');
+  const r = await K.esitle({ ayar: o.ayar, getir: cdn(CDN),
+    doldur: async () => { kanonikYaz(o.d, BASKA, ESLIK, '2026.10.21'); return ''; } });
+  assert.equal(r.durum, 'dogrulanamadi');
+  assert.equal(fs.existsSync(o.ayar.kanonikYol), false);
+  assert.ok(fs.readdirSync(o.d).some((f) => /^kanonik\.json\.reddedildi-\d+$/.test(f)), 'silinmedi, yana alındı');
+  assert.equal(MOTOR_SURUMU.kanonikDogrulaEsz(o.ayar.kanonikYol), null);
+});
+
+// GERÇEK 48 bit çakışma çifti: sha256'nın ilk 12 hanesi aynı (586154dbdeba), devamı farklı. Bir kez
+// hesaplandı (Floyd rho, 14,1 M adım, 83 sn; betik oturum çalışma alanında `sha12-carpisma.py`).
+const carpisan = (x) => Buffer.from(`/* motor ${x} */ var x = 1; /* kanca: 2b111a3aee86ed32e95ac48.js */\n`);
+const CARPISMA_A = carpisan('236df4f43173');
+const CARPISMA_B = carpisan('0bab7e9341b5');
+
+test('Ö2: sha12 (48 bit) çakışan motor yazılırsa TAM sha256 kıyası reddeder ve önceki kanoniği geri koyar [GÜVENLİK]', async () => {
+  assert.equal(sha12(CARPISMA_A), sha12(CARPISMA_B), 'çift 48 bitte çakışmalı');
+  assert.notEqual(sha256(CARPISMA_A), sha256(CARPISMA_B));
+  const o = ortam();
+  const once = fs.readFileSync(o.ayar.kanonikYol);
+  // İmzalı yayın A'yı bildirir; diske (geçici dosya değişimi, TOCTOU) B yazılır. sha12 kaydı ikisinde aynı.
+  const yayin = { [`${TABAN}/${MOTOR_AD}`]: CARPISMA_A, [`${TABAN}/${K.ESLIK_AD}`]: ESLIK,
+    ...manifestKur({ motor: CARPISMA_A }) };
+  const r = await K.esitle({ ayar: o.ayar, getir: cdn(yayin),
+    doldur: async () => { kanonikYaz(o.d, CARPISMA_B, ESLIK, '2026.10.21'); return ''; } });
+  assert.equal(r.durum, 'dogrulanamadi');
+  assert.equal(r.tur, 'uyusmazlik');
+  assert.match(r.sebep, /yazılan 43e23fce2b7009474555a77\.js imzalı manifestin tam sha256'sıyla tutmuyor/);
+  assert.match(r.sebep, /önceki kanonik geri kondu/);
+  assert.deepEqual(fs.readFileSync(o.ayar.kanonikYol), once);
+  assert.deepEqual(fs.readFileSync(path.join(o.d, MOTOR_AD)), ESKI_MOTOR);
+});

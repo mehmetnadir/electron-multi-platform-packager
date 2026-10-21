@@ -165,7 +165,9 @@ merkez (Mac ~/.empp-agent/motor/kanonik.json, scripts/motor-kanonik-doldur.js)
 |---|---|
 | Merkez değişti | Önce G yayını. Yayın yoksa kasa önceki merkezi yazar; Mac motor bekçisi (`tools/motor-bekcisi`) o paketleri `eski` işaretler. |
 | Kasa doğrular | `manifest.json` + `.sig` (ed25519, `EMPP_GUNCELLEME_ACIK_ANAHTAR`), set = taban seti, `kabuk[]` sha256 = indirilen bayt. Sonuç kanoniği imzalı yayının sha12'leriyle (merkez) kıyaslanır. |
-| Tutmazsa | `dogrulanamadi` (tür: ayar · cdn · imza · uyusmazlik · doldur), üretim durur, kira bırakılır, `failed` yok; bildirim tür başına 24 sa'da bir. |
+| Tutmazsa | `dogrulanamadi` (tür: ayar · cdn · imza · uyusmazlik · doldur · yeniden-oynatma), üretim durur, kira bırakılır, `failed` yok; bildirim tür başına 24 sa'da bir. |
+| Son kıyas + geri koyma (Ö2) | doldur'dan sonra diskteki motor ve eşlik imzalı manifestin TAM sha256'sıyla kıyaslanır. doldur düşerse ya da kıyas tutmazsa önceki kanonik (motor, eşlik, kanonik.json) geri konur; önceki yoksa yazılan kanonik.json `.reddedildi-<ms>` adıyla yana alınır. |
+| Yeniden oynatma çapası (Ö1) | `kanonik.json` `gManifest {set, surum, onceki}` çapasını yalnız eşitleme ilerletir. `motor-kanonik-doldur.js` (elle doldurma dahil) önceki çapayı aynen taşır; silmez. |
 | Açma | `EMPP_WIN_KANONIK_ESITLE=1` (`ortam.ps1`). 21.10'dan beri KAPALI; ikinci inceleme sonrası şef açar. |
 | Kasaya giden dosyalar | `src/agent/runner.js`, `src/agent/kanonik-esitle.js`, `src/runtime/kitap-guncelleyici.js`, `scripts/motor-kanonik-doldur.js`, `src/packaging/motor-surumu.js` (+ `.surum`). |
 

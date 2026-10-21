@@ -241,3 +241,34 @@ test('--teslim: tek boşluklu özet satırları (Etkinlik teslimi biçimi) okunu
     assert.throws(() => teslimDogrula(t), /MD5SUMS tutmuyor/);
   } finally { await fs.remove(b.tmp); }
 });
+
+// ---------------------------------------------------------------------------
+// Ö1 (2. inceleme, 21.10): yeniden oynatma çapası (gManifest) doldurma sırasında KORUNUR.
+// ---------------------------------------------------------------------------
+test('Ö1: kanonikKur önceki gManifest çapasını aynen taşır; önceki yoksa alan yazılmaz', () => {
+  const gm = { set: '72378', surum: '2.0.22', onceki: '2.0.21' };
+  const onceki = { sha12: 'aaaaaaaaaaaa', surum: '2026.10.10', surumler: {}, gManifest: gm };
+  const g = kanonikKur({ sha12: 'bbbbbbbbbbbb', boyut: 1, surum: '2026.10.21', kaynak: 'x', onceki, zaman: 'z' });
+  assert.deepEqual(g.gManifest, gm);
+  const yok = kanonikKur({ sha12: 'b', boyut: 1, surum: '2026.10.21', kaynak: 'x', zaman: 'z',
+    onceki: { sha12: 'a', surum: '2026.10.10', surumler: {} } });
+  assert.equal('gManifest' in yok, false);
+});
+
+test('Ö1: ana (kasada elle doldurma) kanonik.json\'daki gManifest çapasını silmez', async () => {
+  const a = await alan();
+  try {
+    const k = path.join(a.kaynakDizin, M.MOTOR_DOSYA_ADI);
+    await fs.writeFile(k, TABAN);
+    ana(['--kaynak', k, '--hedef', a.hedef, '--surum', '2026.10.10']);
+    const kj = path.join(a.hedef, 'kanonik.json');
+    const gm = { set: '72378', surum: '2.0.22', onceki: '2.0.21' };
+    await fs.writeJson(kj, { ...(await fs.readJson(kj)), gManifest: gm });
+    await fs.writeFile(k, KANCALI);
+    await fs.writeFile(path.join(a.kaynakDizin, ESLIK_AD), ESLIK);
+    const govde = ana(['--kaynak', k, '--hedef', a.hedef, '--surum', '2026.10.21']);
+    assert.deepEqual(govde.gManifest, gm);
+    assert.deepEqual((await fs.readJson(kj)).gManifest, gm);
+    assert.ok(await M.kanonikYukle(kj), 'çapa kanonik doğrulamasını bozmaz');
+  } finally { await fs.remove(a.tmp); }
+});
