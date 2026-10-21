@@ -171,7 +171,7 @@ test('kaynak: köprü dışında sahadaki shim (dee81ae) ile BAYT-AYNI — yaln�
   const ayiklanmis = s.slice(0, bas).concat(s.slice(son))
     .filter((x) => !x.includes('// G köprüsü (2026-10-21)') && !x.includes('win.__emppGKopru = gKopruKur('))
     .join('\n')
-    .replace('kapakFetchYolu,\n    gKopruKur, gkKarar, gkYokla, gkDonusAdresi, gkAnaArgv, gkAnaSurec, gkIkili, gkDonus, gkRozet,\n    gkKopruKapali, GK_BETIK };', 'kapakFetchYolu };');
+    .replace('kapakFetchYolu,\n    gKopruKur, gkKarar, gkYokla, gkDonusAdresi, gkAnaArgv, gkAnaSurec, gkIkili, gkDonus, gkRozet,\n    gkKopruKapali, GK_BETIK, GK_YB_DOSYA };', 'kapakFetchYolu };');
   assert.equal(ayiklanmis, saha, 'köprü dışı kod değişmiş');
 });
 

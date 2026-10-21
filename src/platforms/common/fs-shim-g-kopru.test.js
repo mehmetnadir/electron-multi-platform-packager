@@ -496,6 +496,9 @@ test('YÜKSEK AppImage: kök her açılışta değişir + ana süreç örtüyü 
   // 11 dk sonra: yeni sürüm için bir kez daha (ve yine yalnız bir kez).
   ls = lsAl(c5);
   ls['empp-g-yb-zaman'] = String(Date.now() - 11 * 60000);
+  const bekciDosya = path.join(o.yedek, shim.GK_YB_DOSYA);
+  fs.writeFileSync(bekciDosya, JSON.stringify(Object.assign(JSON.parse(fs.readFileSync(bekciDosya, 'utf8')),
+    { zaman: Date.now() - 11 * 60000 })));
   let sonra = 0;
   for (let i = 0; i < 2; i++) {
     const a = o.acilis();
@@ -506,6 +509,54 @@ test('YÜKSEK AppImage: kök her açılışta değişir + ana süreç örtüyü 
     ls = lsAl(c);
   }
   assert.strictEqual(sonra, 1);
+});
+
+// 2. inceleme Y2: okuyucu localStorage'ı her açılışta silerse bekçi yalnız localStorage'daysa 4/4
+// yeniden başlatma olurdu. İkinci kayıt örtü kökünde (`empp-g-yb.json`).
+test('Y2: localStorage HER açılışta boş + kök değişir → 4 açılışta EN ÇOK 1 yeniden başlatma [GERİLEME]', async () => {
+  const o = appImageOrtami();
+  const ilk = o.acilis();
+  await uygula(ilk.p, '2.0.71', '/* motor YENI */');
+  let toplam = 0;
+  const durumlar = [];
+  for (let i = 0; i < 4; i++) {
+    const a = i === 0 ? ilk : o.acilis();
+    const c = sahne(a.p, { durum: okuyucu(), env: a.env, ud: o.ud, ls: {} });
+    const d = c.kur();
+    await c.saat.ilerle(30000);
+    toplam += c.baslatilan.length;
+    durumlar.push(d.durum);
+  }
+  assert.strictEqual(toplam, 1);
+  assert.deepStrictEqual(durumlar, ['yeniden-basladi', 'yapildi', 'yapildi', 'yapildi']);
+  const b = JSON.parse(fs.readFileSync(path.join(o.yedek, shim.GK_YB_DOSYA), 'utf8'));
+  assert.strictEqual(b.surum, '2.0.71');
+  assert.ok(Number(b.zaman) > 0);
+  // Başka sürüm, localStorage yine boş: 10 dk sınırı dosyadan okunur.
+  const a5 = o.acilis();
+  await uygula(a5.p, '2.0.72', '/* motor YENI 2 */');
+  const c5 = sahne(a5.p, { durum: okuyucu(), env: a5.env, ud: o.ud, ls: {} });
+  const d5 = c5.kur();
+  await c5.saat.ilerle(30000);
+  assert.strictEqual(c5.baslatilan.length, 0);
+  assert.strictEqual(d5.durum, 'hiz-siniri');
+});
+
+test('Y2: bekçi dosyası yazılamazsa (salt okunur kök) localStorage ile yine 1 kez; olay günlükte', async () => {
+  const p = paketKur();
+  const c = sahne(p, { durum: okuyucu() });
+  const d = c.kur();
+  await uygula(p, '2.0.73', '/* motor YENI */');
+  fs.mkdirSync(path.join(p.ortuKoku, shim.GK_YB_DOSYA)); // dosya yerine dizin → yazım EISDIR
+  await c.saat.ilerle(30000);
+  assert.strictEqual(c.baslatilan.length, 1);
+  assert.strictEqual(d.durum, 'yeniden-basladi');
+  assert.match(gunlukOku(p.ortuKoku), /2\.0\.73: döngü bekçisi dosyası yazılamadı/);
+  const c2 = sahne(p, { durum: okuyucu(), ls: lsAl(c) });
+  const d2 = c2.kur();
+  await c2.saat.ilerle(30000);
+  assert.strictEqual(c2.baslatilan.length, 0);
+  assert.strictEqual(d2.durum, 'yapildi');
 });
 
 test('YÜKSEK bayat yedek: ana süreç birincil kökten sunuyorsa yedekteki eski etkin.json yeniden başlatma doğurmaz', async () => {

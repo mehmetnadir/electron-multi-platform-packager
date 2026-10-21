@@ -640,6 +640,10 @@
   var GK_DONUS = 'empp-g-donus';
   var GK_YB = 'empp-g-yb';                // son yeniden başlatılan sürüm
   var GK_YB_ZAMAN = 'empp-g-yb-zaman';    // son yeniden başlatma anı (ms)
+  // Döngü bekçisinin İKİNCİ kaydı (2. inceleme Y2): okuyucu localStorage'ı silse de bekçi kalır.
+  // `<örtü kökü>/empp-g-yb.json` = {surum, zaman}; karar: localStorage YA DA dosya "yapıldı / 10 dk
+  // içinde" diyorsa yeniden başlatma yok.
+  var GK_YB_DOSYA = 'empp-g-yb.json';
   var GK_ETKILESIM = 'empp-g-etkilesim';  // son kullanıcı etkileşimi (ms), sayfalar arası
   var GK_SONRA = 'empp-g-sonra';          // "Sonra" denen sürüm
   var GK_GUNLUK = 'empp-guncelleme.log';  // ana süreç ORTU_GUNLUK ile aynı ad
@@ -859,6 +863,7 @@
   function gKopruKur(o) {
     var dur = { durum: 'yok', surum: '', karar: [], donus: null, sebep: '', hata: '', gunluk: [] };
     var gunlukYolu = '';
+    var bekciYolu = '';
     var simdi = (o && o.simdi) || function () { return Date.now(); };
     var kaydet = function (satir) {
       dur.gunluk.push(satir);
@@ -933,11 +938,20 @@
         if (sonra) return true;
         try { return ls.getItem(GK_SONRA) === dur.surum; } catch (e) { return true; }
       };
+      var dosyaBekci = function () {
+        if (!bekciYolu) return null;
+        try {
+          var j = JSON.parse(String(fsS.readFileSync(bekciYolu, 'utf8')));
+          return j && typeof j === 'object' ? j : null;
+        } catch (e) { return null; }
+      };
       // Hız sınırı: son yeniden başlatmadan bu yana 10 dk geçmediyse YOK (okunamazsa da yok).
+      // Son an = localStorage ile bekçi dosyasının büyüğü.
       var hizSiniri = function () {
         var ham;
         try { ham = ls.getItem(GK_YB_ZAMAN); } catch (e) { return true; }
-        var son = Number(ham || 0) || 0;
+        var bd = dosyaBekci();
+        var son = Math.max(Number(ham || 0) || 0, (bd && Number(bd.zaman)) || 0);
         if (!son) return false;
         var fark = simdi() - son;
         return fark < GK_HIZ_MS && fark > -GK_HIZ_MS;
@@ -976,6 +990,10 @@
         try {
           if (ls.getItem(GK_YB) !== dur.surum || ls.getItem(GK_YB_ZAMAN) !== String(t)) return atla('kayit-yazilamadi', 'geri okuma tutmadı');
         } catch (e) { return atla('kayit-yazilamadi', String((e && e.message) || e)); }
+        // İkinci kayıt (Y2): örtü köküne dosya. Yazılamazsa (salt okunur kök) günlüğe; localStorage yeter.
+        try { fsS.writeFileSync(bekciYolu, JSON.stringify({ surum: dur.surum, zaman: t })); } catch (e) {
+          kaydet(dur.surum + ': döngü bekçisi dosyası yazılamadı (' + String((e && e.message) || e) + ') — yalnız localStorage');
+        }
         var y = gkYokla(win);
         var sayfaYolu = '';
         try { sayfaYolu = urlMod.fileURLToPath(String(win.location.href).split('#')[0].split('?')[0]); } catch (e) {}
@@ -1024,6 +1042,7 @@
         var gizli = !!y.gizli;
         var yapildi = false;
         try { yapildi = ls.getItem(GK_YB) === dur.surum; } catch (e) { yapildi = true; }
+        if (!yapildi) { var bd = dosyaBekci(); yapildi = !!(bd && String(bd.surum) === dur.surum); }
         var kr = gkKarar({ gizli: gizli, etkinlik: y.etkinlik, indirme: y.indirme, sonEtkilesim: sonEtkilesimOku(),
           simdi: simdi(), yapildi: yapildi, sonra: sonraMi() });
         dur.karar.push(kr);
@@ -1059,6 +1078,7 @@
             return;
           }
           gunlukYolu = pathMod.join(n.ortuKoku, g.ORTU_GUNLUK || GK_GUNLUK);
+          bekciYolu = pathMod.join(n.ortuKoku, GK_YB_DOSYA);
           dur.surum = n.surum;
           if (gkKopruKapali(fsS, pathMod, n.ortuKoku, d, g)) {
             dur.durum = 'kapali-uzak';
@@ -1086,6 +1106,6 @@
   if (typeof module !== 'undefined' && module.exports) module.exports = { createShim, makeResolver, install, installFetch, workPathForUrl, icerikKancasi, kokBul, ortuOkuyucu,
     imwinCoz, imwinYaz, menuSuz, menuBirlestir, kapakOku, kapakIdleri, yazmaKarari, kapakFetchYolu,
     gKopruKur, gkKarar, gkYokla, gkDonusAdresi, gkAnaArgv, gkAnaSurec, gkIkili, gkDonus, gkRozet,
-    gkKopruKapali, GK_BETIK };
+    gkKopruKapali, GK_BETIK, GK_YB_DOSYA };
   if (isRenderer) install(window);
 })();
