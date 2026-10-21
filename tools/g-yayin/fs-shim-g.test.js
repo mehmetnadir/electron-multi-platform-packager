@@ -394,6 +394,14 @@ test('Y1: otomatik yayının üretim komutu da bayrağı devralır (komutlariKur
   assert.equal(JSON.parse(oku(o, 'manifest.json')).kopru, false);
 });
 
+test('Y1: --kopru-acik + --kopru-kapali çelişkisi anahtar ve girdi okunmadan düşer', async () => {
+  const o = ortam();
+  const a = y.argsAyristir(['--set-kimligi', SET, '--taban', TABAN, '--cikti', o.cikti, '--panel', '81',
+    '--kopru-acik', '--kopru-kapali']);
+  Object.assign(a, { anahtarZinciri: false, anahtarDosya: path.join(o.cikti, 'yok', 'anahtar.pem') });
+  await assert.rejects(y.yayinla(a, { gunluk: () => {}, gitKok: depo().d }), /birlikte verilemez/);
+});
+
 test('kopruKarari: saf karar tablosu', () => {
   assert.equal(y.kopruKarari({}, null), false);
   assert.equal(y.kopruKarari({}, { kopru: false }), true);
