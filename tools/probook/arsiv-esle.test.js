@@ -253,8 +253,11 @@ test('LAN değilse motor farkında da aktarım YOK, ProBook duraklatılmış kal
 });
 
 test('eşlik: betikteki bağımlılıksız MOTOR_JS = motor-surumu.kanonikOzetEsz (her şüphe durumunda)', () => {
-  const s = fs.readFileSync(BETIK, 'utf8');
+  // MOTOR_JS tek kaynağı kanonik-ortak.sh (arsiv-esle.sh ve kanonik-esle.sh `source` eder).
+  const s = fs.readFileSync(path.join(__dirname, 'kanonik-ortak.sh'), 'utf8');
   const js = s.match(/^MOTOR_JS='([^']+)'$/m)[1];
+  assert.match(fs.readFileSync(BETIK, 'utf8'), /^\. "\$\(dirname "\$0"\)\/kanonik-ortak\.sh"$/m,
+    'arsiv-esle.sh ortak dosyayı source eder');
   const { kanonikOzetEsz } = require('../../src/packaging/motor-surumu');
   const kok = fs.mkdtempSync(path.join(os.tmpdir(), 'motor-eslik-'));
   const durumlar = {

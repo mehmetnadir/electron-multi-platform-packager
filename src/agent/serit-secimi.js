@@ -166,7 +166,13 @@ function nabizOkuyucuAsenkron({
  * başlatır. Betik ProBook ajanını duraklatır → arşivi aktarır → özeti doğrular → duraklatmayı
  * kaldırır; ajan beklemez (detached). Başlatma hatası yalnız loglanır.
  */
-function arsivEsleyici({ betik, host, log = () => {}, aralikMs = 10 * 60 * 1000, saat = () => Date.now(), spawnImpl = null } = {}) {
+function arsivEsleyici({
+  betik, host, log = () => {}, aralikMs = 10 * 60 * 1000, saat = () => Date.now(), spawnImpl = null,
+  // 21.10: aynı yardımcı kanonik eşleyiciyi de (tools/probook/kanonik-esle.sh) tetikler. `ad` log
+  // metnini, `ekArgs` betiğe ek argümanı (--kuru), `sessiz` her tetikteki "başlıyor" satırını
+  // (60 sn'lik nabız döngüsünde agent.log'u şişirmesin) yönetir. Varsayılanlar eski davranıştır.
+  ad = 'kaynak arşivi', ekArgs = [], sessiz = false,
+} = {}) {
   let son = -Infinity;
   return function tetikle(sebep) {
     const simdi = saat();
@@ -174,13 +180,13 @@ function arsivEsleyici({ betik, host, log = () => {}, aralikMs = 10 * 60 * 1000,
     son = simdi;
     try {
       const sp = spawnImpl || require('child_process').spawn;
-      const p = sp('bash', [betik, '--host', host], { detached: true, stdio: 'ignore' });
-      if (p.on) p.on('error', (e) => log(`arşiv eşleme başlatılamadı: ${e.message}`));
+      const p = sp('bash', [betik, '--host', host, ...ekArgs], { detached: true, stdio: 'ignore' });
+      if (p.on) p.on('error', (e) => log(`${ad} eşleme başlatılamadı: ${e.message}`));
       if (p.unref) p.unref();
-      log(`kaynak arşivi ProBook'a eşleniyor (arka plan, ${sebep})`);
+      if (!sessiz) log(`${ad} ProBook'a eşleniyor (arka plan, ${sebep})`);
       return true;
     } catch (e) {
-      log(`arşiv eşleme başlatılamadı: ${e.message}`);
+      log(`${ad} eşleme başlatılamadı: ${e.message}`);
       return false;
     }
   };

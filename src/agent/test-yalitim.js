@@ -74,6 +74,9 @@ const ENV_ESLEME = {
   // Hazır kayıt bayat kararı (windows-hazir gecerliKanonikOku): testler gerçek ~/.empp-agent kanonik.json'ını görmesin.
   EMPP_MOTOR_KANONIK: 'motor-kanonik-yok.json',
   EMPP_KABUK_KANONIK: 'kabuk-kanonik-yok.json',
+  // ProBook merkez damgası (21.10, probook-kanonik.js): testler gerçek ~/.empp-agent/merkez-kanonik.json'ı görmesin
+  // (ProBook'ta bu dosya var → /result özeti `kanonik-sapma`ya dönerdi).
+  EMPP_MERKEZ_KANONIK_DAMGA: 'merkez-kanonik-yok.json',
   // Üye kitap yedeği (icerik-yedek.js): testler gerçek İmpark SMB bağlamasını (~/Impark) görmesin.
   EMPP_IMPARK_SMB_KOKU: 'impark-smb-yok',
   // İmzalı son sürüm arşivi (06.10, imzali-arsiv.js): kasada testler gerçek D:\empp-imzali-son'a yazmasın.

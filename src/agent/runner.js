@@ -60,6 +60,8 @@ const { basliksizKabulKapisi } = require('./basliksiz-kabul-kapisi');
 const {
   seritDenetcisiKur, arsivEsleyici, olayBildirici, probookHostSec,
 } = require('./serit-secimi');
+// ProBook kanonik eşitleme + merkez damgası (21.10): Mac eşleyiciyi tetikler, ProBook damgayı okur.
+const probookKanonik = require('./probook-kanonik');
 const { hataOzeti } = require('./hata-ozeti');
 const windowsSerit = require('./windows-serit');
 const kanonikEsitle = require('./kanonik-esitle');
@@ -394,6 +396,34 @@ let seritDenetcisi = seritDenetcisiKur({
   }),
 });
 
+// PROBOOK KANONİK EŞİTLEME (21.10): şerit denetçisinden (EMPP_PROBOOK_SERIT) ve arşiv eşlemesinden
+// BAĞIMSIZ. Mac ajanı her nabızda ProBook'un motor + kabuk kanoniğini merkezle (bu Mac) kıyaslatır;
+// fark varsa betik ProBook'u duraklatır, LAN şartı olmadan Tailscale'den eşler, ProBook node'uyla
+// doğrular. Mac dışında (ProBook kendisi, PROBOOK_HOST=yerel) ve testlerde null. Kapatma:
+// EMPP_PROBOOK_KANONIK_ESITLE=0 · yalnız fark raporu: =kuru.
+const probookKanonikEsle = probookKanonik.esleyiciKur({
+  env: process.env,
+  platform: require.main === module ? process.platform : 'test',
+  host: probookHostSec(process.env),
+  log,
+  betik: path.join(__dirname, '..', '..', 'tools', 'probook', 'kanonik-esle.sh'),
+});
+// ProBook tarafı: yerel kanonik, Mac'in yazdığı merkez damgasından farklıysa yeni iş alınmaz (main döngüsü).
+const probookKanonikSapma = probookKanonik.sapmaDurumu({ env: process.env });
+
+/** Paketin kanonik özetini merkez damgasına göre düzeltir (damga yoksa aynen): guncel → kanonik-sapma. */
+function kanonikMerkezeGore(ozet) {
+  const damga = probookKanonik.damgaOku(process.env);
+  const duzeltilmis = probookKanonik.ozeteUygula(ozet, damga);
+  if (damga && ozet && duzeltilmis
+    && (duzeltilmis.motorDurum !== ozet.motorDurum || duzeltilmis.kabukDurum !== ozet.kabukDurum)) {
+    warn(`kanonik sapma: paket merkez kanoniğinden farklı — motor ${ozet.motorSha12 || '-'} (merkez `
+      + `${damga.motorSha12 || '-'}) → ${duzeltilmis.motorDurum}, kabuk ${ozet.kabukSurum || '-'} (merkez `
+      + `${damga.kabukSurum || '-'}) → ${duzeltilmis.kabukDurum}`);
+  }
+  return duzeltilmis;
+}
+
 // İmza yuvası erişilebilirliği (60 sn önbellek, arka planda ölçülür — heartbeat'i bekletmez).
 // Ölçülmediyse false: windows ilan edilmez (yanlış negatifin bedeli 60 sn gecikme).
 let _imzaYuvasi = { t: 0, erisilir: false, suruyor: false };
@@ -533,6 +563,8 @@ function guncelYetenekler() {
     seritDenetcisi.tazele().catch(() => {}); // kendini 60 sn'de bir kısar; beklenmez
     caps = seritDenetcisi.uygula(caps);
   }
+  // Kanonik eşitleyici caps'e dokunmaz; her nabızda tetiklenir, kendini 60 sn'de bir kısar (detached).
+  if (probookKanonikEsle) probookKanonikEsle('nabız');
   // PARDUS KABUL ERİŞİM KAPISI (2026-09-27): şerit denetçisinden SONRA çalışır — o ProBook'un
   // NABIZ sağlığına bakıp "pardus'u Mac mi alsın ProBook mi üretsin" kararını verir; bu kapı
   // ise ayrı bir soruyu cevaplar: "kabul betiği (ssh) ProBook'a şu an ULAŞABİLİYOR mu". Şerit
@@ -1055,7 +1087,8 @@ async function postResultSuccess(auth, job, artifactPath) {
       ...(kanit || {}),
       // KANONİK SÜRÜM (motor sha12/durum + kabuk sürüm/durum): paketleyici paket.json'a damgaladı,
       // poll sonucuyla job.kanonikSurum'a indi. Yoksa/boşsa alanlar HİÇ gönderilmez (sunucu null yazar).
-      ...kanonikGovdeAlanlari(job.kanonikSurum),
+      // 21.10: yerel kanonik değil MERKEZ damgasına göre — ProBook eski kanonikle `guncel` yazmaz.
+      ...kanonikGovdeAlanlari(kanonikMerkezeGore(job.kanonikSurum)),
       // PAKET İÇERİK ÜYELERİ (05.10): paketleyiciye giden son build zip'inin menüsünden [{id, vs, kitap}]
       // (processJob `job.icerikUyeleri`'ni doldurur). Ölçülemediyse alanlar HİÇ gönderilmez.
       ...icerikUyeleri.govdeAlanlari({ uyeler: job.icerikUyeleri }),
@@ -3569,6 +3602,19 @@ async function main() {
       continue;
     }
     if (main._pauseLogged) { log('duraklatma kalktı — iş almaya devam'); main._pauseLogged = false; }
+    // KANONİK SAPMA (21.10, fail-closed): ProBook'un yerel motor/kabuk kanoniği Mac'in yazdığı merkez
+    // damgasından farklıysa eski kanonikle paket çıkmasın diye yeni iş alınmaz. Süren iş biter; Mac
+    // eşleyicisi (kanonik-esle.sh) eşitleyince kendiliğinden kalkar. Damga yoksa (Mac) hiçbir etkisi yok.
+    const kanonikSapma = probookKanonikSapma();
+    if (kanonikSapma) {
+      if (main._kanonikSapmaLog !== kanonikSapma.ozet) {
+        warn('kanonik sapma — yeni iş alınmıyor (Mac eşitleyicisi düzeltene kadar):', kanonikSapma.ozet);
+        main._kanonikSapmaLog = kanonikSapma.ozet;
+      }
+      await sleep(CONFIG.pollMs);
+      continue;
+    }
+    if (main._kanonikSapmaLog) { log('kanonik sapma giderildi — iş almaya devam'); main._kanonikSapmaLog = null; }
     if (dusukVeriModu()) {
       if (!main._dusukLogged) { log('WiFi Düşük Veri Modu açık — yükleme/iş alımı duraklatıldı (dusuk-veri-yoksay.istek ile aç)'); main._dusukLogged = true; }
       await sleep(CONFIG.pollMs);
@@ -3726,6 +3772,8 @@ module.exports = {
   // ProBook şeridi (2026-09-26) — testler denetçiyi değiştirip yetenek kararını ölçer.
   guncelYetenekler,
   _seritDenetcisiAyarla: (d) => { seritDenetcisi = d; _sonYetenek = ''; },
+  // Kanonik merkez damgası (21.10) — /result özetini merkeze göre düzeltir (testler damga dosyasını enjekte eder).
+  kanonikMerkezeGore,
   // Pardus kabul erişim kapısı (2026-09-27) — testler prob sonucunu doğrudan enjekte eder
   // ya da gerçek TCP ile (özel port) probookErisimDurumu'nu doğrudan çağırır.
   probookErisimDurumu,

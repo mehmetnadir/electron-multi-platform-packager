@@ -94,7 +94,8 @@ const FN = RUNNER.slice(
 
 test('postResultSuccess: /result gövdesine kanonik sürüm alanları eklenir', () => {
   const post = FN.slice(FN.indexOf('axios.post('));
-  assert.match(post, /\.\.\.kanonikGovdeAlanlari\(job\.kanonikSurum\)/);
+  // 21.10: özet gövdeye girmeden ÖNCE merkez damgasına göre düzeltilir (kanonik-sapma); damgasız = aynen.
+  assert.match(post, /\.\.\.kanonikGovdeAlanlari\(kanonikMerkezeGore\(job\.kanonikSurum\)\)/);
   assert.match(RUNNER, /require\(['"]\.\/kanonik-surum['"]\)/);
 });
 

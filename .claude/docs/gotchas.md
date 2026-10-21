@@ -229,3 +229,17 @@
 - **Kasa D: kanıt dizini bozuldu.** `D:\empp-kabul\kanit` altında dizin bozukluğu yazmayı düşürdü
   (`chkdsk /scan` RC=6). Yeni kanıt dizini `D:\empp-kabul\kanit-1210\<kitap>`; `chkdsk D: /spotfix`
   yeniden başlatmada, yalnız Windows kuyruğu boşken.
+
+- **ProBook motor/kabuk kanoniği Mac'ten kendiliğinden eşlenir (21.10, ölçüldü).** Mac kanoniği 937f3eb196e2
+  oldu, ProBook 769fcd46469b'de kaldı; ProBook eski motorla Pardus üretti ve DB `motor_durum` 47/47 `guncel`
+  gösterdi (üretici KENDİ yerel kanoniğiyle kıyaslıyor: `packagingService.js` `motorDegistir(…, undefined)`).
+  Kök neden: kanonik yalnız `kur.sh` ve `arsiv-esle.sh` (yalnız LAN) ile gidiyordu. Kalıcı çare:
+  `tools/probook/kanonik-esle.sh` (arşivden AYRI, LAN şartı yok) — Mac ajanı (`probook-kanonik.js`) her nabızda
+  tetikler (`EMPP_PROBOOK_KANONIK_ESITLE=0` kapatır, `=kuru` yalnız rapor). Sıra: fark → ProBook'u DURAKLAT
+  (`kanonik-esle:` imzalı bayrak) → ortak kabul kilidi → merkez damgası `~/.empp-agent/merkez-kanonik.json`
+  (veriden ÖNCE) → motor/eşlik/kabuk → kanonik.json (en son) → ProBook node'uyla `motor-kanonik.js on` +
+  `kabuk-kanonik.js on` rc 0 → bırak. Doğrulama düşerse bayrak KALIR + ntfy `bekci` (sapma 10 dk sürerse,
+  saatte en çok 1). ProBook runner'ı damgayı okur: yerel kanonik damgadan farklıysa yeni iş ALMAZ ve
+  /result'a `kanonik-sapma` yazar (`guncel` değil). UYARI: ProBook'a ssh ulaşılamazsa bayrak YAZILAMAZ;
+  tek koruma damga (yalnız yarım aktarımda devreye girer) — erişilemezlik bildirimle görünür kılınır.
+  `tools/motor-bekcisi` (launchd plist'i repoda, Mac'e KURULU DEĞİL) eski satırları sonradan düzeltir.

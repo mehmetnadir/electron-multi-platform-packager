@@ -23,6 +23,9 @@
 # json: yarım aktarım doğrulanmaz). Eşitlik = doğrulanmış imza (json + motor hash'i; eşlik varsa eşlik
 # hash'leri de). Mac'te kanonik yoksa kıyas/aktarım yok.
 # Aynı LAN kuralı geçerli; ProBook motor farkında da duraklatılır (motorsuz paket üretmesin).
+# NOT (21.10): motor + kabuk kanoniği artık AYRICA `kanonik-esle.sh` ile eşlenir (LAN şartı YOK, Mac ajanı
+#   her nabızda tetikler — 21.10 olayı: Mac evdeyken bu betik hiç koşmadı, ProBook eski motorla üretti).
+#   Buradaki motor dalı geriye dönük yedektir; ikisi aynı baytları aynı sırayla yazar (idempotent).
 # Test: ARSIV_ESLE_SSH ("bash -c") + ARSIV_ESLE_HEDEF (rsync hedefi) + ARSIV_ESLE_UZAK_NODE
 #   (+ ARSIV_ESLE_MOTOR_HEDEF; yoksa sahte ProBook'un $HOME/.empp-agent/motor/).
 set -uo pipefail
@@ -69,13 +72,8 @@ trap 'rm -f "$KILIT/pid"; rmdir "$KILIT" 2>/dev/null' EXIT   # kendi kilit dizin
 OZET_JS='const a=require(process.argv[1]+"/src/agent/kaynak-arsivi.js");const k=process.argv[2];const o=a.arsivOzeti(k||undefined);console.log(o.ozet+" "+o.adet+" "+o.kitaplar.join(","))'
 MAC=$(node -e "$OZET_JS" "$REPO" "$KOK") || { log "Mac ozeti hesaplanamadi"; exit 1; }
 uzak_ozet(){ "${SSH[@]}" "$UZAK_NODE -e '$OZET_JS' \"$UZAK_REPO\" \"\$HOME/.empp-agent/kaynak-arsivi\"" 2>/dev/null; }
-# Motor kanoniği: `motor-surumu.js kanonikOzetEsz`in BAĞIMLILIKSIZ eşi (ProBook'taki depo eski
-# olsa da koşar; eşlik testle çivili). Çıktı: doğrulanmış imza ya da "yok". İmza = motor sha12;
-# kanonik EŞLİKLİYSE (kanca) `sha12+eşlikSha12,…` (eşlik de eşit olmalı). Eşlik dosyası tutmazsa ya da
-# kancalı motor eşliksizse "yok". Tek tırnak içermez (uzak komut); tek satır kalır, bölünmez.
-MOTOR_JS='const f=require("fs"),p=require("path"),c=require("crypto");const h=function(b){return c.createHash("sha256").update(b).digest("hex").slice(0,12)};let r="yok";try{const y=process.argv[1],d=p.dirname(y),k=JSON.parse(f.readFileSync(y,"utf8"));if(k&&typeof k.sha12==="string"&&k.sha12.length===12&&typeof k.surum==="string"&&/^\d+(\.\d+)*$/.test(k.surum.trim())){const b=f.readFileSync(p.join(d,"43e23fce2b7009474555a77.js"));if(b.length&&h(b)===k.sha12){let ok=true;const ad=[],sh=[];if(k.eslik!==undefined){if(!Array.isArray(k.eslik))ok=false;else k.eslik.forEach(function(e){if(!ok)return;if(!e||typeof e.ad!=="string"||e.ad!==p.basename(e.ad)||!/^[A-Za-z0-9_.-]+\.js$/.test(e.ad)||e.ad==="43e23fce2b7009474555a77.js"||typeof e.sha12!=="string"||e.sha12.length!==12||ad.indexOf(e.ad)>=0){ok=false;return}const x=f.readFileSync(p.join(d,e.ad));if(!x.length||h(x)!==e.sha12||(e.boyut!==undefined&&e.boyut!==x.length)){ok=false;return}ad.push(e.ad);sh.push(e.sha12)})}const t=b.toString("latin1");const kanca=["2b111a3aee86ed32e95ac48.js","__q8h"].concat(ad).some(function(s){return t.indexOf(s)>=0});if(ok&&!(kanca&&!ad.length))r=k.sha12+(sh.length?"+"+sh.join(","):"")}}}catch(e){}console.log(r)'
-# Eşlik dosya adları (doğrulanmış kanonikten sonra çağrılır): satır satır.
-ESLIK_JS='try{const k=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log((Array.isArray(k.eslik)?k.eslik:[]).map(function(e){return e.ad}).join("\n"))}catch(e){}'
+# MOTOR_JS / ESLIK_JS: kanonik-ortak.sh (kanonik-esle.sh ile ortak tek kaynak; bağımlılıksız eş, testle çivili).
+. "$(dirname "$0")/kanonik-ortak.sh"
 MOTOR_YOL="${EMPP_MOTOR_KANONIK:-$HOME/.empp-agent/motor/kanonik.json}"
 MAC_MOTOR=$(node -e "$MOTOR_JS" "$MOTOR_YOL" 2>/dev/null) || MAC_MOTOR=yok
 uzak_motor(){

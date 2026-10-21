@@ -1,3 +1,20 @@
+## 2026-10-21 — ProBook kanonik eşitleme + merkez damgası (dal `fix/probook-kanonik-2110`)
+
+- Olay: Mac kanoniği 937f3eb196e2 (2026.10.21.4), ProBook 769f…da kaldı; ProBook eski motorla Pardus üretti, DB
+  `motor_durum` 47/47 `guncel`. Kök: kanonik yalnız `kur.sh` + `arsiv-esle.sh`(LAN) ile gidiyordu; `EMPP_PROBOOK_SERIT`
+  run-agent.sh'ta kapalı, Mac `AGENT_CAPS=mac,android` (denetçi hiç kurulmuyordu).
+- Yeni: `tools/probook/kanonik-esle.sh` (+`kanonik-uzak.sh`, `kanonik-ortak.sh`): motor + kabuk, LAN yok, duraklat →
+  kilit → damga → veri → kanonik.json → ProBook node'uyla doğrula; düşerse bayrak kalır + ntfy `bekci`.
+  `src/agent/probook-kanonik.js`: Mac tetikleyici (`arsivEsleyici` yeniden kullanıldı: `ad`/`ekArgs`/`sessiz`),
+  ProBook damga okuma + iş-alma kapısı (`main()`), `/result` özetinde `guncel` → `kanonik-sapma`.
+- `MOTOR_JS` tek kaynağa taşındı (`kanonik-ortak.sh`; `arsiv-esle.sh` source eder, testi güncellendi).
+- B4: `scripts/motor-kapisi.js` `asarCikar` A1 işaret dosyalarını (kapak/index.html, app.config.js, ImWin32.dll)
+  da çıkarır — düzenli A1 app.asar artık rc 0 (eskiden yanlış rc 3).
+- Test: `kanonik-esle.test.js` (17), `probook-kanonik.test.js` (10), `runner-kanonik-damga.test.js` (6),
+  `motor-kapisi.test.js` (+2), `kanonik-surum.test.js` sentinel güncellendi; yalıtım: `EMPP_MERKEZ_KANONIK_DAMGA`.
+  Tam takım 4608 → 4643 test; bilinen kırmızılar değişmedi: `g-uctan-uca` "hazirla + kos" ve `runner-pardus`
+  "timeout aşılırsa" (zamanlama yarışı: değişmemiş HEAD'de 0/5 geçti) → NÖBETÇİ iç koşusu.
+
 ## 2026-10-02 — Windows "imza bekliyor" tutma + imza eşiği (dal `imza-hold-20261002`)
 
 - Eşik: yuva açıkken runner imza adımını (`_hazir` kopyası + imza kuyruğu kilidi + yuva penceresi) en çok
