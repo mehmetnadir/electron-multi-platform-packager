@@ -1012,21 +1012,28 @@
         var spawn = o.spawn || o.realRequire('child_process').spawn;
         var ortam = {};
         for (var a in env) { if (a.indexOf('EMPP_G_ORTU_') !== 0) ortam[a] = env[a]; }
-        var c = null, hataOldu = false;
+        var c = null, hataOldu = false, pidYok = false;
         try {
           c = spawn('/bin/sh', ['-c', GK_BETIK, ikili, String(anaPid), gunlukYolu].concat(argv),
             { detached: true, stdio: 'ignore', env: ortam, cwd: '/' });
         } catch (e) { return atla('baslatilamadi', String((e && e.message) || e)); }
-        if (!c || typeof c.pid !== 'number' || !(c.pid > 0)) return atla('baslatilamadi', 'süreç kimliği yok');
+        // 'error' dinleyicisi HEMEN (2. inceleme D3): pid yoksa Node 'error'u sonraki tikte yayar;
+        // dinleyicisiz EventEmitter 'error'u fırlatır (renderer'da yakalanmamış istisna). pid yoksa
+        // olay zaten günlükte → ikinci satır yazılmaz.
         try {
-          if (typeof c.on === 'function') {
+          if (c && typeof c.on === 'function') {
             c.on('error', function (e) {
+              if (hataOldu || pidYok) { hataOldu = true; return; }
               hataOldu = true;
               atla('baslatilamadi', String((e && e.message) || e));
               rozetKaldir();
             });
           }
         } catch (e) {}
+        if (!c || typeof c.pid !== 'number' || !(c.pid > 0)) {
+          pidYok = true;
+          return atla('baslatilamadi', 'süreç kimliği yok');
+        }
         try { if (c.unref) c.unref(); } catch (e) {}
         dur.durum = 'yeniden-basladi';
         dur.neden = neden; dur.ikili = ikili; dur.argv = argv; dur.adres = adres; dur.anaPid = anaPid;

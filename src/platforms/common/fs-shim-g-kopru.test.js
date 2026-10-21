@@ -19,6 +19,7 @@ const os = require('node:os');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { EventEmitter } = require('node:events');
 const crypto = require('node:crypto');
 const nodeUrl = require('node:url');
 
@@ -109,7 +110,8 @@ function sahne(p, o = {}) {
     readlinkSync: (y, ...r) => { if (String(y).startsWith('/proc/')) throw new Error('ENOENT'); return fs.readlinkSync(y, ...r); },
   });
   // Sahte spawn. `o.spawnKip`: 'atar' (eşzamanlı istisna), 'pidsiz' (Node ENOENT: pid yok),
-  // 'hata' (pid var, 'error' olayı test tetikler: `cocuk.hata(e)`).
+  // 'hata' (pid var, 'error' olayı test tetikler: `cocuk.hata(e)`), 'node-pidsiz' (GERÇEK
+  // EventEmitter, pid yok, 'error' sonraki tikte — Node ChildProcess ENOENT davranışı).
   const cocuk = { dinleyici: {}, hata(e) { (cocuk.dinleyici.error || []).forEach((f) => f(e)); } };
   const kur = () => shim.gKopruKur({
     win: W, realRequire: require, realFs: fsS, pathMod: path, proc, kok: p.kok,
@@ -118,6 +120,12 @@ function sahne(p, o = {}) {
     spawn: (bin, args, sec) => {
       if (o.spawnKip === 'atar') throw new Error('spawn EACCES');
       baslatilan.push({ bin, args, sec });
+      if (o.spawnKip === 'node-pidsiz') {
+        const ee = new EventEmitter();
+        ee.unref = () => {};
+        process.nextTick(() => ee.emit('error', Object.assign(new Error('spawn /bin/sh ENOENT'), { code: 'ENOENT' })));
+        return ee;
+      }
       const c = { unref() {}, on(ad, f) { (cocuk.dinleyici[ad] = cocuk.dinleyici[ad] || []).push(f); } };
       if (o.spawnKip !== 'pidsiz') c.pid = 5000 + baslatilan.length;
       return c;
@@ -624,6 +632,22 @@ for (const kip of ['atar', 'pidsiz', 'hata']) {
     assert.match(gunlukOku(p.ortuKoku), /2\.0\.68: yeniden başlatma YOK — baslatilamadi .*pencere açık kalır/);
   });
 }
+
+test('D3: gerçek EventEmitter, pid yok + sonraki tikte "error" → yakalanmamış istisna YOK, pencere açık, tek günlük satırı', async () => {
+  const p = paketKur();
+  const c = sahne(p, { durum: okuyucu(), spawnKip: 'node-pidsiz' });
+  const d = c.kur();
+  await uygula(p, '2.0.71', '/* motor YENI */');
+  await c.saat.ilerle(5000);
+  assert.strictEqual(c.baslatilan.length, 1);
+  await new Promise((r) => setImmediate(r));
+  await c.saat.ilerle(5000);
+  assert.strictEqual(c.W.__yer.kapat, 0, 'pencere açık kalır');
+  assert.strictEqual(d.durum, 'baslatilamadi');
+  const satir = gunlukOku(p.ortuKoku).split('\n').filter((s) => /2\.0\.71: yeniden başlatma YOK — baslatilamadi/.test(s));
+  assert.deepStrictEqual(satir.length, 1, 'tek satır (süreç kimliği yok)');
+  assert.match(satir[0], /süreç kimliği yok/);
+});
 
 test('ikili yok / çalıştırılamaz → süreç başlatılmaz, pencere kapanmaz', async () => {
   for (const boz of ['sil', 'izin']) {
