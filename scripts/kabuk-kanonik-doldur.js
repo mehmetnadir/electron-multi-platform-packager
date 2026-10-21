@@ -133,9 +133,14 @@ async function ana(argv) {
   // kanonik.json ATOMİK (geçici ad + rename): kesilen yazım yarım JSON bırakmaz; eşleyici/okuyucu ya eskiyi ya yeniyi görür.
   const kanonikYol = path.join(hedefKok, 'kanonik.json');
   const kanonikGecici = `${kanonikYol}.tmp-${process.pid}`;
-  await fs.writeFile(kanonikGecici,
-    `${JSON.stringify({ surum: bulunanSurum, dizin: path.basename(dizin), kaynak: url, zaman: manifest.zaman }, null, 2)}\n`);
-  await fs.rename(kanonikGecici, kanonikYol);
+  try {
+    await fs.writeFile(kanonikGecici,
+      `${JSON.stringify({ surum: bulunanSurum, dizin: path.basename(dizin), kaynak: url, zaman: manifest.zaman }, null, 2)}\n`);
+    await fs.rename(kanonikGecici, kanonikYol);
+  } catch (e) {
+    await fs.remove(kanonikGecici).catch(() => {}); // yarım/artık geçici dosya kalmasın (motor-surumu.js paketJsonaDamgaYaz kalıbı)
+    throw e;
+  }
   console.log(`kanonik kabuk: ${bulunanSurum} (${dosyalar.length} dosya, main ${js}) → ${dizin}`);
   return manifest;
 }

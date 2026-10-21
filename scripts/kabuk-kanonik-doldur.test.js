@@ -57,3 +57,61 @@ test('ana: kabuk kanonik.json yazımı ATOMİK (geçici ad + rename) — yarım 
   assert.deepEqual((await fs.readdir(hedef)).filter((a) => a.startsWith('kanonik.json')), ['kanonik.json'], 'geçici dosya kalmadı');
   await fs.remove(hedef);
 });
+
+// Yerel HTTP sunucuya karşı gerçek ana(); enjekte: fs.writeFile / fs.rename davranışı. Geçici dosya kalmamalı.
+async function kabukDoldurHatali(enjekte) {
+  const http = require('node:http');
+  const os = require('node:os');
+  const path = require('node:path');
+  const fs = require('fs-extra');
+  const { ana } = require('./kabuk-kanonik-doldur');
+  const srv = http.createServer((req, res) => {
+    const u = req.url.split('?')[0];
+    if (u.endsWith('/index.html')) { res.end(`<script defer="defer" src="./${H('a')}.main.js"></script>`); return; }
+    if (u.endsWith('.LICENSE.txt')) { res.statusCode = 404; res.end(); return; }
+    res.end(u.endsWith('.main.js') ? 'x;e.exports={i8:"9.9.9"};y' : 'x');
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const hedef = await fs.mkdtemp(path.join(os.tmpdir(), 'kabuk-hata-'));
+  const orj = { writeFile: fs.writeFile, rename: fs.rename };
+  const log = console.log;
+  console.log = () => {};
+  let hata = null;
+  try {
+    enjekte(fs, orj);
+    await ana(['--url', `http://127.0.0.1:${srv.address().port}/WebZKitap/index.html`, '--hedef', hedef]);
+  } catch (e) { hata = e; } finally {
+    fs.writeFile = orj.writeFile;
+    fs.rename = orj.rename;
+    console.log = log;
+    await new Promise((r) => { if (srv.closeAllConnections) srv.closeAllConnections(); srv.close(r); });
+  }
+  const kalan = (await fs.readdir(hedef)).filter((a) => a.startsWith('kanonik.json'));
+  await fs.remove(hedef);
+  return { hata, kalan };
+}
+
+test('ikinci tur Y7: kanonik.json rename düşerse geçici dosya KALMAZ, hata yukarı çıkar, nihai kanonik.json yazılmaz', async () => {
+  const { hata, kalan } = await kabukDoldurHatali((fs, orj) => {
+    fs.rename = async (a, b, ...r) => {
+      if (String(b).endsWith('kanonik.json')) throw new Error('RENAME-ENJEKTE');
+      return orj.rename.call(fs, a, b, ...r);
+    };
+  });
+  assert.ok(hata && /RENAME-ENJEKTE/.test(hata.message), `hata yukarı çıkmalı: ${hata && hata.message}`);
+  assert.deepEqual(kalan, [], `geçici dosya kalmamalı: ${kalan}`);
+});
+
+test('ikinci tur Y7: kanonik.json geçici yazımı yarıda düşerse (ENOSPC benzeri) yarım geçici dosya KALMAZ', async () => {
+  const { hata, kalan } = await kabukDoldurHatali((fs, orj) => {
+    fs.writeFile = async (yol, ...r) => {
+      if (/kanonik\.json\.tmp-/.test(String(yol))) {
+        await orj.writeFile.call(fs, yol, '{yarim'); // yarım içerik diske düştü
+        throw new Error('YAZMA-ENJEKTE');
+      }
+      return orj.writeFile.call(fs, yol, ...r);
+    };
+  });
+  assert.ok(hata && /YAZMA-ENJEKTE/.test(hata.message));
+  assert.deepEqual(kalan, [], `yarım geçici dosya kalmamalı: ${kalan}`);
+});
