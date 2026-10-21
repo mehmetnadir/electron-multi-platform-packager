@@ -305,10 +305,13 @@ DAMGA_FARK=0
 [ "$PB_DAMGA" = "$ISTENEN" ] || DAMGA_FARK=1
 
 if [ -z "$FARK" ]; then
-  echo "$ISTENEN" > "$DURUM/son-esit"
-  sapma_temizle
-  # Önceki başarısız koşudan KALAN kendi bayrağımız (imza öneki) varsa şimdi kalkar; başkasınınkine dokunulmaz.
-  if kendi_bayrak && [ "$KURU" != "1" ]; then duraklat_kaldir; fi
+  # --kuru HİÇBİR durumu değiştirmez: son-esit yazmaz, sapma/bildirim sayacını (ilk-sapma, bildirildi) sıfırlamaz.
+  if [ "$KURU" != "1" ]; then
+    echo "$ISTENEN" > "$DURUM/son-esit"
+    sapma_temizle
+    # Önceki başarısız koşudan KALAN kendi bayrağımız (imza öneki) varsa şimdi kalkar; başkasınınkine dokunulmaz.
+    if kendi_bayrak; then duraklat_kaldir; fi
+  fi
   if [ "$DAMGA_FARK" = "0" ]; then soyle "eşit ($ISTENEN) — iş yok"; exit 0; fi
 fi
 log "Mac: $ISTENEN | ProBook: motor=${PB_MOTOR:-yok} kabuk=${PB_KABUK:-yok} damga=${PB_DAMGA:-yok} |" \

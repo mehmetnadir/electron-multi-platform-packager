@@ -631,3 +631,25 @@ test('DÜŞÜK-10: Mac\'te hiç doğrulanmış kanonik yokken (hiç bilinmemiş)
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.equal(fs.existsSync(bayrak(o)), false, 'kıyas yok → kendi bayrağı artık haklı değil');
 });
+
+test('ikinci tur Y1: --kuru koşusu son-esit YAZMAZ ve sapma/bildirim sayacını SIFIRLAMAZ', () => {
+  const o = ortam();
+  assert.equal(kos(o).status, 0);
+  // Açık bir sapma dönemi + bayat son-esit varmış gibi: kuru koşu bunlara dokunmamalı
+  const durum = path.join(o.kok, 'durum');
+  fs.writeFileSync(path.join(durum, 'son-esit'), 'ESKI-DEGER\n');
+  fs.writeFileSync(path.join(durum, 'ilk-sapma'), '1700000000');
+  fs.writeFileSync(path.join(durum, 'bildirildi'), '');
+  fs.writeFileSync(path.join(durum, 'son-hata'), 'eski hata');
+  fs.writeFileSync(path.join(durum, 'son-bildirim'), '1700000001');
+  const once = fs.readdirSync(durum).sort().map((a) => [a, fs.readFileSync(path.join(durum, a), 'utf8')]);
+  const r = kos(o, {}, ['--kuru']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const sonra = fs.readdirSync(durum).sort().map((a) => [a, fs.readFileSync(path.join(durum, a), 'utf8')]);
+  assert.deepEqual(sonra, once, 'kuru koşu durum dizinini DEĞİŞTİRMEDİ (son-esit, ilk-sapma, bildirildi, son-hata, son-bildirim)');
+  // ve gerçek koşu hâlâ temizler (Y1 düzeltmesi normal yolu bozmadı)
+  const g = kos(o);
+  assert.equal(g.status, 0, g.stdout + g.stderr);
+  assert.notEqual(sonEsit(o), 'ESKI-DEGER');
+  assert.equal(fs.existsSync(path.join(durum, 'ilk-sapma')), false, 'gerçek koşu sapma izini temizler');
+});
