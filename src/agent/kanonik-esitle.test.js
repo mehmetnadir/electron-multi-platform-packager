@@ -46,6 +46,11 @@ test('ayarlar: varsayılan KAPALI; EMPP_WIN_KANONIK_ESITLE=1 açar; taban LL2 G 
   assert.equal(K.ayarlar({ EMPP_WIN_KANONIK_TABAN: 'https://x.invalid/b/' }).taban, 'https://x.invalid/b');
 });
 
+test('D2: eşlik adı tek kaynaktan (motor-surumu.js ESLIK_AD_VARSAYILAN)', () => {
+  assert.equal(K.ESLIK_AD, require('../packaging/motor-surumu').ESLIK_AD_VARSAYILAN);
+  assert.doesNotMatch(fs.readFileSync(path.join(__dirname, 'kanonik-esitle.js'), 'utf8'), /'2b111a3aee86ed32e95ac48\.js'/);
+});
+
 test('kapalı → hiçbir şey yapılmaz (ağ yok)', async () => {
   const r = await K.esitle({ ayar: { acik: false }, getir: () => assert.fail('ağ'), doldur: () => assert.fail('doldur') });
   assert.deepEqual(r, { durum: 'kapali' });

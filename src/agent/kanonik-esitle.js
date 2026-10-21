@@ -20,7 +20,7 @@ const { execFile } = require('child_process');
 const M = require('../packaging/motor-surumu');
 
 const VARSAYILAN_TABAN = 'https://cdn.ydspublishing.com/guncelleme/set/72378/dosya/book1';
-const ESLIK_AD = '2b111a3aee86ed32e95ac48.js';
+const ESLIK_AD = M.ESLIK_AD_VARSAYILAN; // tek kaynak: motor-surumu.js (D2)
 const DOLDUR = path.join(__dirname, '..', '..', 'scripts', 'motor-kanonik-doldur.js');
 
 function ayarlar(env = process.env) {
