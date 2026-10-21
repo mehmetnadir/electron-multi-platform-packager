@@ -319,16 +319,24 @@ async function jsonAl(r2, anahtar) {
  * @param {object} o.r2 `r2-s3.istemci()`
  * @param {string|null} o.originKok `https://<host>/Uploads/WebDijitapDosyalar/<id>/` (A2 + kimlik)
  * @param {boolean} [o.kuru] true → hiçbir şey yazılmaz, plan döner
+ * @param {number} [o.es] PUT eşzamanlılığı (bant genişliği; 8)
+ * @param {number} [o.esKopya] sunucu tarafı kopya eşzamanlılığı (bayt aktarmaz; 32). 21.10 72380-18:
+ *   636 kopya es=8 ile derlemenin büyük kısmını aldı.
  */
 async function derle({
-  yay, assetId, vs, kaynak, r2, originKok = null, kuru = false, es = 8,
+  yay, assetId, vs, kaynak, r2, originKok = null, kuru = false, es = 8, esKopya = 32,
   originGetir = (u) => originOku(u), log = () => {}, simdi = () => new Date(),
 }) {
   const t0 = Date.now();
+  // Aşama süreleri (ms): hangi adımın beklettiği ölçülür (21.10: 175 sn koşunun 106 sn'si son PUT).
+  const sureler = {};
+  let tA = t0;
+  const asama = (ad) => { const t = Date.now(); sureler[ad] = t - tA; tA = t; };
   const { zid, onek } = zidVeOnek({ yay, assetId, vs });
   const girdiler = girdileriSec(await kaynak.dizin());
   const imza = zipImzasi(girdiler);
   const yollar = girdiler.map((g) => g.ad);
+  asama('dizin');
 
   // 1) Daha önce işledik mi?
   const mevcut = await jsonAl(r2, `${onek}/${META.surum}`);
@@ -348,6 +356,7 @@ async function derle({
     const zip = await jsonAl(r2, `${kitapKok}${z}/${META.zip}`);
     if (dosyalar && zip) { onceki = { zid: z, onek: `${kitapKok}${z}`, dosyalar, zip, surum: s }; break; }
   }
+  asama('onceki');
 
   // A1 (kimlik hariç) — yüklemeden ÖNCE.
   const showG = girdiler.find((g) => g.ad === 'data/show.xml');
@@ -368,8 +377,9 @@ async function derle({
     oncekiMd5_12: onceki ? onceki.dosyalar['thumbs/1.jpg'] || null : null,
     originMd5: originKapakMd5,
   });
+  asama('a1Kimlik');
   if (!a1.gecti || !kimlik.gecti) {
-    return { durum: 'reddedildi', zid, onek, imza, a1, kimlik };
+    return { durum: 'reddedildi', zid, onek, imza, a1, kimlik, sureler };
   }
 
   const plan = farkPlani(girdiler, onceki);
@@ -387,8 +397,9 @@ async function derle({
   const dosyalarMd5 = {};
   let yazilan = 0;
   let atlanan = 0;
+  asama('varOlan');
 
-  await havuz(plan.kopya, es, async ({ g, md5_12 }) => {
+  await havuz(plan.kopya, esKopya, async ({ g, md5_12 }) => {
     beklenen[g.ad] = { boyut: g.boyut, md5_12 };
     dosyalarMd5[g.ad] = md5_12;
     const v = varOlan.get(g.ad);
@@ -397,6 +408,7 @@ async function derle({
     if (etag.slice(0, 12) !== md5_12) throw new Error(`kopya ETag tutmuyor: ${g.ad}`);
     yazilan++;
   });
+  asama('kopya');
   await havuz(plan.koy, es, async ({ g }) => {
     const veri = await kaynak.oku(g);
     const m = md5hex(veri);
@@ -408,12 +420,14 @@ async function derle({
     if (etag && etag !== m) throw new Error(`PUT ETag tutmuyor: ${g.ad}`);
     yazilan++;
   });
+  asama('koy');
   log(`yükleme: ${yazilan} yazıldı, ${atlanan} zaten vardı`);
 
   // A3 — meta yazılmadan ÖNCE.
   const a3 = a3Kapisi(beklenen, (await r2.listele(`${onek}/`)).nesneler, onek);
+  asama('a3');
   if (!a3.gecti) {
-    return { durum: 'a3-gecmedi', ...ozet, a1, kimlik, a3 };
+    return { durum: 'a3-gecmedi', ...ozet, a1, kimlik, a3, sureler };
   }
 
   // A2 örneklemi (origin ↔ zip). Sonuç kayda girer; işaretçi kararı webz-surum'undur.
@@ -428,6 +442,7 @@ async function derle({
     }
   }
   a2.gecti = Boolean(originKok) && a2.farkli.length === 0 && a2.okunamadi.length === 0;
+  asama('a2');
 
   const sirali = (o) => Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]]));
   const zipHaritasi = sirali(Object.fromEntries(girdiler.map((g) => [g.ad, crcBoyut(g)])));
@@ -437,12 +452,13 @@ async function derle({
     assetId: String(assetId), yay, zid, vs: Number(vs), hash, imza, imzaTuru: 'cd-ad-crc32-boyut',
     dosyaSayisi: girdiler.length, bayt: ozet.bayt, kaynak: kaynak.ad, onceki: ozet.onceki,
     kopya: ozet.kopya, koy: ozet.koy, kapilar: { a1, kimlik, a2, a3: { gecti: true, nesne: a3.nesne, bayt: a3.bayt } },
-    yazildi: simdi().toISOString(), sureSn: Math.round((Date.now() - t0) / 100) / 10,
+    yazildi: simdi().toISOString(), sureSn: Math.round((Date.now() - t0) / 100) / 10, sureler,
   };
   await r2.koy(`${onek}/${META.dosyalar}`, dosyalarJson, { icerikTuru: MIME.json });
   await r2.koy(`${onek}/${META.zip}`, Buffer.from(JSON.stringify(zipHaritasi)), { icerikTuru: MIME.json });
   await r2.koy(`${onek}/${META.surum}`, Buffer.from(JSON.stringify(surum, null, 1)), { icerikTuru: MIME.json });
-  return { durum: 'yazildi', ...ozet, yazilan, atlanan, hash, a1, kimlik, a2, a3 };
+  asama('meta');
+  return { durum: 'yazildi', ...ozet, yazilan, atlanan, hash, a1, kimlik, a2, a3, sureler };
 }
 
 module.exports = {
@@ -486,14 +502,15 @@ function argumanlar(argv) {
 async function ana(argv) {
   const a = argumanlar(argv);
   if (!a.yay || !a.zip) {
-    throw new Error('kullanım: webz-derle --yay <kod> --zip <yol|https-url> [--origin <kök/>] [--es 8] [--kuru]');
+    throw new Error('kullanım: webz-derle --yay <kod> --zip <yol|https-url> [--origin <kök/>] [--es 8] [--es-kopya 32] [--kuru]');
   }
   const c = zipAdresiCoz(a.zip);
   const kaynak = /^https:\/\//.test(a.zip) ? uzakKaynak(a.zip) : yerelKaynak(a.zip);
-  const r2 = require('./r2-s3').istemci();
+  const log = (m) => console.error(m);
+  const r2 = require('./r2-s3').istemci({ log });
   const sonuc = await derle({
     yay: a.yay, assetId: c.assetId, vs: c.vs, kaynak, r2, originKok: a.origin || c.originKok,
-    kuru: Boolean(a.kuru), es: a.es ? Number(a.es) : 8, log: (m) => console.error(m),
+    kuru: Boolean(a.kuru), es: a.es ? Number(a.es) : 8, esKopya: a['es-kopya'] ? Number(a['es-kopya']) : 32, log,
   });
   console.log(JSON.stringify(sonuc, null, 1));
   return { yazildi: 0, atlandi: 0, kuru: 0, reddedildi: 3, 'a3-gecmedi': 4 }[sonuc.durum] ?? 1;

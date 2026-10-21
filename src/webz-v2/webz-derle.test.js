@@ -293,3 +293,38 @@ test('uzakKaynak (HTTP Range) yerel okumayla bayt-eşit', async () => {
   assert.deepEqual(du.map((g) => g.ad), dy.map((g) => g.ad));
   for (const g of du) assert.equal(md5(await u.oku(g)), md5(await y.oku(dy.find((x) => x.ad === g.ad))));
 });
+
+test('eşzamanlılık: kopya esKopya (varsayılan 32), PUT es ile sınırlı; aşama süreleri sonuçta ve _surum.json\'da', async () => {
+  const sayfa = 40;
+  const r2 = sahteR2();
+  const f1 = kitap({ sayfa });
+  await W.derle({ ...ORTAK, vs: 1, kaynak: W.yerelKaynak(zipKur(f1)), r2, originGetir: originFetch(f1) });
+  // Artımlı koşu: 1 değişen dosya + çok sayıda kopya. Eşzamanlı açık iş sayısı ölçülür.
+  const f2 = kitap({ sayfa, degisen: { 'pages/2.png': 'yeni' } });
+  let acik = 0;
+  let enCokKopya = 0;
+  const yavas = {
+    ...r2,
+    async kopyala(k, h) {
+      acik++; enCokKopya = Math.max(enCokKopya, acik);
+      await new Promise((r) => setTimeout(r, 5));
+      try { return await r2.kopyala(k, h); } finally { acik--; }
+    },
+  };
+  const s = await W.derle({ ...ORTAK, vs: 2, kaynak: W.yerelKaynak(zipKur(f2)), r2: yavas, originGetir: originFetch(f2) });
+  assert.equal(s.durum, 'yazildi');
+  assert.ok(s.kopya >= 70, `kopya ${s.kopya}`);
+  assert.equal(enCokKopya, 32);
+  for (const a of ['dizin', 'onceki', 'a1Kimlik', 'varOlan', 'kopya', 'koy', 'a3', 'a2', 'meta']) {
+    assert.equal(typeof s.sureler[a], 'number', a);
+  }
+  const surum = JSON.parse(r2.nesneler.get('webz/yds/9001/9001-2/_surum.json').veri);
+  assert.equal(typeof surum.sureler.kopya, 'number');
+  // es verilirse kopya da açıkça verilen esKopya ile sınırlanır.
+  const r3 = sahteR2();
+  await W.derle({ ...ORTAK, vs: 1, kaynak: W.yerelKaynak(zipKur(f1)), r2: r3, originGetir: originFetch(f1) });
+  acik = 0; enCokKopya = 0;
+  const yavas3 = { ...r3, async kopyala(k, h) { acik++; enCokKopya = Math.max(enCokKopya, acik); await new Promise((r) => setTimeout(r, 5)); try { return await r3.kopyala(k, h); } finally { acik--; } } };
+  await W.derle({ ...ORTAK, vs: 2, kaynak: W.yerelKaynak(zipKur(f2)), r2: yavas3, originGetir: originFetch(f2), esKopya: 4 });
+  assert.equal(enCokKopya, 4);
+});
