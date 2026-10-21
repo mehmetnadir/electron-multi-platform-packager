@@ -8,9 +8,13 @@
  *      (okuyucu-kabugu.js kabukKapisi) + paket.json.kabukSurumu tutarlı mı.
  *      Rozet motordan GELMEZ — motor değişse de rozet değişmez (ölçüldü 2026-09-24).
  *
+ *      Motor kapısı EŞLİĞİ de denetler (21.10): kanonik kancalıysa (`kanonik.json` `eslik`), kanonikle
+ *      AYNI her ANA kopyanın yanında eşlik dosyası (katman motoru) aynı sha12 ile bulunmalı; kancalı
+ *      kopya kancasız kanonikle ezilmemiş olmalı (neden `kancali` → bilinmiyor → motor düşer).
+ *
  * Girdi: açılmış paket dizini ya da `app.asar` (yalnız gerekli dosyalar mktemp'e çıkarılır;
- * cwd'ye ASLA dökülmez). Çıkış kodu: 0 ikisi de geçti · 1 motor düştü · 3 kabuk düştü ·
- * 4 ikisi de düştü · 2 kanonik (motor ya da kabuk) bilinmiyor.
+ * cwd'ye ASLA dökülmez). Çıkış kodu: 0 ikisi de geçti · 1 motor düştü (eşlik eksik dahil) ·
+ * 3 kabuk düştü · 4 ikisi de düştü · 2 kanonik (motor ya da kabuk) bilinmiyor.
  * Kullanım: node scripts/motor-kapisi.js <dizin|app.asar> [--json]
  */
 const path = require('path');
@@ -19,13 +23,18 @@ const fs = require('fs-extra');
 const M = require('../src/packaging/motor-surumu');
 const K = require('../src/packaging/okuyucu-kabugu');
 
-/** asar'dan motor + index.html + kök/kitap düzeyi .js dosyalarını geçici dizine çıkarır. */
-function asarCikar(asarYolu) {
+/**
+ * asar'dan motor + eşlik + index.html + kök/kitap düzeyi .js dosyalarını geçici dizine çıkarır.
+ * `eslikAdlari`: kanonik eşlik dosya adları (kancalı kanonikte katman motoru) — sha12 denetimi için.
+ */
+function asarCikar(asarYolu, eslikAdlari = []) {
   const asar = require('@electron/asar');
   const hedef = fs.mkdtempSync(path.join(os.tmpdir(), 'motor-kapisi-'));
   const liste = asar.listPackage(asarYolu).map((p) => p.replace(/^[\\/]+/, '').split(path.sep).join('/'));
+  const eslikMi = (p) => eslikAdlari.some((ad) => p === ad || p.endsWith(`/${ad}`));
   const gerekli = liste.filter((p) => !p.startsWith('node_modules/') && (
     p.endsWith(`/${M.MOTOR_DOSYA_ADI}`) || p === M.MOTOR_DOSYA_ADI || p === 'paket.json'
+    || eslikMi(p)
     || /^(book\d+\/)?index\.html$/.test(p) || /^(book\d+\/)?[0-9a-f]{20}\.[^/]+\.js$/.test(p)));
   // core/ varlıkları yalnız VARLIK için yoklanır (kabukKapisi eksikCekirdek) — içerik çıkarılmaz,
   // boş yer tutucu yazılır (637 KB'lık svg'yi kopyalamaya gerek yok).
@@ -41,14 +50,15 @@ function asarCikar(asarYolu) {
   return hedef;
 }
 
-async function olc(girdi) {
-  const kok = girdi.endsWith('.asar') ? asarCikar(girdi) : girdi;
-  const kanonik = await M.kanonikYukle();
+async function olc(girdi, yollar = {}) {
+  const kanonik = await M.kanonikYukle(yollar.motor);
+  const eslikAdlari = kanonik ? kanonik.eslikDosyalar.map((e) => e.ad) : [];
+  const kok = girdi.endsWith('.asar') ? asarCikar(girdi, eslikAdlari) : girdi;
   const kapi = await M.motorKapisi(kok, kanonik);
   let pj = {};
   try { pj = JSON.parse(await fs.readFile(path.join(kok, 'paket.json'), 'utf8')); } catch { pj = {}; }
   const damga = pj.motorSurumu || null;
-  const kabukKanonik = await K.kanonikKabukYukle();
+  const kabukKanonik = await K.kanonikKabukYukle(yollar.kabuk);
   const kabuk = await K.kabukKapisi(kok, kabukKanonik);
   const kabukDamgaTutarli = !!(pj.kabukSurumu && kabukKanonik
     && pj.kabukSurumu.kanonikSurum === kabukKanonik.surum);
@@ -68,7 +78,13 @@ if (require.main === module) {
     if (process.argv.includes('--json')) console.log(JSON.stringify(r, null, 2));
     else {
       console.log(`kanonik: ${r.kanonik ? `${r.kanonik.sha12} ${r.kanonik.surum}` : 'BİLİNMİYOR'}`);
-      for (const k of r.kapi.kopyalar) console.log(`  ${k.karar.padEnd(10)} ${k.sha12}  ${k.dosya}`);
+      for (const k of r.kapi.kopyalar) {
+        console.log(`  ${k.karar.padEnd(10)} ${k.sha12}  ${k.dosya}${k.neden ? `  [${k.neden}]` : ''}`);
+      }
+      if (r.kapi.eslik && r.kapi.eslik.beklenen) {
+        console.log(`eşlik: ${r.kapi.eslik.eksik.length ? `${r.kapi.eslik.eksik.length} EKSİK/FARKLI` : 'tam'}`);
+        for (const e of r.kapi.eslik.eksik) console.log(`  ${e.durum.padEnd(10)} ${e.dosya}`);
+      }
       console.log(`damga: ${r.damga ? `${r.damga.durum} (${r.damga.kanonikSha12})` : 'YOK'}`
         + ` · tutarlı: ${r.damgaTutarli}`);
       console.log(`rozet (kabuk sürümü): ${Object.entries(r.rozetler).map(([d, v]) => `${d}=${v}`).join(' ')}`);
@@ -91,4 +107,4 @@ function cikisKodu(r) {
   return motorOk ? 3 : 1;
 }
 
-module.exports = { olc, cikisKodu };
+module.exports = { olc, cikisKodu, asarCikar };

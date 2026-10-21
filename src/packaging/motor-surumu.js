@@ -24,6 +24,18 @@
  * YAZAN TEK FONKSİYON: `motorDegistir` (Faz 3b, dosyanın sonunda) — eski kopyayı
  * kanonikle değiştirir + `paket.json.motorSurumu` yazar. Diğerleri salt okur.
  * `packagingService.js`'e bağlantı yama olarak: `scratchpad/faz3/packagingService-motor.patch`.
+ *
+ * KANCA + EŞLİK (2026-10-21, k-kanalı 2b111): sayfa-katman kancası 43e23'ün SONUNA eklenir
+ * (kancalı 43e23) ve katman motorunu (`2b111a3aee86ed32e95ac48.js`) AYNI klasörden yükler.
+ * İki sonuç:
+ *   1. Kancalı kopya haritada olmadığı için eskiden "eski" sayılıp kancasız kanonikle
+ *      değiştiriliyordu — katman sessizce kapanıyor, damga `guncel` diyordu. Artık kanonik
+ *      kancasızsa kancalı kopyaya DOKUNULMAZ (`bilinmiyor`, neden `kancali`).
+ *   2. Kanonik kancalıysa `kanonik.json` bir EŞLİK listesi taşır (`eslik: [{ad, sha12, boyut}]`,
+ *      dosyalar kanonik klasöründe). `motorDegistir` eşliği okuyucu köküne (ANA kopya) yazar;
+ *      kitap-içi `htmletk/…/etk/` kopyalarına YAZMAZ (kanca üst pencerede çalışır). Eşlik
+ *      eksik/bozuksa kanonik YOK sayılır (`kanonikYukle` null) — eşliksiz kancalı motor,
+ *      katmanı sessizce kapatan durumun kendisidir.
  */
 
 const path = require('path');
@@ -33,6 +45,14 @@ const fs = require('fs-extra');
 
 /** Motor dosyasının ADI — hiçbir koşulda değişmez (index.html referansı buna bağlı). */
 const MOTOR_DOSYA_ADI = '43e23fce2b7009474555a77.js';
+
+/**
+ * Kanca imzası: kancalı 43e23, kendi eşlik dosyasının adını içerir (kanca onu yükler) ve kanca
+ * nesnesini adlandırır. Kaynak: `~/etk-calisma/sayfa-katman/arac/uretim-adlar.json`
+ * (`motorDosya`, `kancaNesne`; 21.10). Kancasız kanonikte ikisi de 0 kez geçer (ölçüldü).
+ */
+const ESLIK_AD_VARSAYILAN = '2b111a3aee86ed32e95ac48.js';
+const KANCA_IMZALARI = [ESLIK_AD_VARSAYILAN, '__q8h'];
 
 /** Motor taraması sırasında ASLA inilmeyen dizinler (performans + yanlış-pozitif önleme). */
 const TARAMA_ATLA = new Set(['node_modules', '.git', '_graveyard']);
@@ -93,6 +113,36 @@ async function dosyaDamgasiHesapla(tamYol) {
     boyut: st.size,
     mtime: st.mtime.toISOString(),
   };
+}
+
+/** İçeriğin sha256 ilk-12'si. SAF. */
+function sha12Hesapla(icerik) {
+  return crypto.createHash('sha256').update(icerik).digest('hex').slice(0, 12);
+}
+
+/**
+ * İçerikte kanca imzası var mı (kancalı 43e23)? SAF.
+ * @param {Buffer|string} icerik
+ * @param {string[]} [ekAdlar] kanonik eşlik dosya adları (imza listesine eklenir)
+ */
+function kancaVarMi(icerik, ekAdlar = []) {
+  const metin = Buffer.isBuffer(icerik) ? icerik.toString('latin1') : String(icerik);
+  return [...KANCA_IMZALARI, ...ekAdlar].some((imza) => metin.includes(imza));
+}
+
+/** Dosya kancalı mı? Okunamazsa false (sha12 ölçümü zaten aynı dosyada ayrıca düşer). I/O. */
+async function dosyaKancaliMi(tamYol, ekAdlar = []) {
+  try {
+    return kancaVarMi(await fs.readFile(tamYol), ekAdlar);
+  } catch {
+    return false;
+  }
+}
+
+/** Eşlik dosya adı güvenli mi: düz dosya adı (yol ayracı yok), `.js`, motorla/json ile çakışmaz. SAF. */
+function eslikAdGecerli(ad) {
+  return typeof ad === 'string' && ad === path.basename(ad) && /^[A-Za-z0-9_.-]+\.js$/.test(ad)
+    && ad !== MOTOR_DOSYA_ADI;
 }
 
 /**
@@ -243,10 +293,25 @@ function kopyaSurumu(sha12, kanonik) {
 
 /**
  * Tek kopya için değiştirme kararı. SAF.
- * @returns {{karar:'ayni'|'eski'|'yeni'|'bilinmiyor', kopyaSurumu:string|null}}
+ * @param {string} sha12 kopyanın sha12'si
+ * @param {object|null} kanonik `kanonikYukle` çıktısı (`kancali` alanı: kanonik kancalı mı)
+ * @param {{kancali?: boolean}} [ctx] kopyanın içeriğinden ölçülen bilgi (SAF kalsın diye dışarıdan)
+ * @returns {{karar:'ayni'|'eski'|'yeni'|'bilinmiyor', kopyaSurumu:string|null, neden?:'kancali'}}
  *   'eski' → değiştirilir; diğerleri dokunulmaz.
+ *   EMNİYET (21.10): kopya KANCALI, kanonik KANCASIZ ise 'eski' demek katmanı sessizce kapatır
+ *   (yayıncı kancalı 43e23'ü haritada olmadığı için "yabancı soy" görünürdü) → 'bilinmiyor',
+ *   `neden: 'kancali'`; dosyaya dokunulmaz, kapı düşer, operatör görür.
  */
-function degistirmeKarari(sha12, kanonik) {
+function degistirmeKarari(sha12, kanonik, ctx = {}) {
+  const aday = adayKarar(sha12, kanonik);
+  if (aday.karar === 'eski' && ctx && ctx.kancali === true && !(kanonik && kanonik.kancali)) {
+    return { karar: 'bilinmiyor', kopyaSurumu: aday.kopyaSurumu, neden: 'kancali' };
+  }
+  return aday;
+}
+
+/** `degistirmeKarari`nın sha/sürüm kıyası (kanca emniyetinden ÖNCE). SAF. */
+function adayKarar(sha12, kanonik) {
   if (!kanonik || typeof kanonik.sha12 !== 'string' || !surumParcala(kanonik.surum)) {
     return { karar: 'bilinmiyor', kopyaSurumu: null };
   }
@@ -261,20 +326,48 @@ function degistirmeKarari(sha12, kanonik) {
 /**
  * Kanonik önbelleği DOĞRULAYARAK yükler: kanonik.json + yanındaki motor dosyası,
  * dosyanın sha12'si json'daki ile eşleşmeli. Herhangi bir şüphede null (sahte yeşil yok).
+ *
+ * EŞLİK (21.10): json'da `eslik: [{ad, sha12, boyut?}]` varsa her dosya kanonik klasöründe
+ * bulunmalı, sha12 (ve verilmişse boyut) tutmalı, ad düz dosya adı olmalı; biri tutmazsa null.
+ * Kanonik motor KANCALIysa (imza) en az bir eşlik şart — eşliksiz kancalı kanonik null.
  * @param {string} [kanonikYol] kanonik.json yolu (varsayılan KANONIK_YOLU_VARSAYILAN)
- * @returns {Promise<{sha12:string, surum:string, dosya:string, surumler?:object}|null>}
+ * @returns {Promise<{sha12:string, surum:string, dosya:string, surumler?:object,
+ *   kancali:boolean, eslikDosyalar:Array<{ad:string, sha12:string, boyut:number, dosya:string}>}|null>}
  */
 async function kanonikYukle(kanonikYol = KANONIK_YOLU_VARSAYILAN) {
   const k = await kanonikOku(kanonikYol);
   if (!k || !surumParcala(k.surum)) return null;
-  const dosya = path.join(path.dirname(kanonikYol), MOTOR_DOSYA_ADI);
+  const dizin = path.dirname(kanonikYol);
+  const dosya = path.join(dizin, MOTOR_DOSYA_ADI);
+  let icerik;
   try {
-    const d = await dosyaDamgasiHesapla(dosya);
-    if (d.sha12 !== k.sha12 || d.boyut <= 0) return null;
+    icerik = await fs.readFile(dosya);
   } catch {
     return null;
   }
-  return { ...k, dosya };
+  if (icerik.length <= 0 || sha12Hesapla(icerik) !== k.sha12) return null;
+
+  const eslikDosyalar = [];
+  if (k.eslik !== undefined) {
+    if (!Array.isArray(k.eslik)) return null;
+    for (const e of k.eslik) {
+      if (!e || !eslikAdGecerli(e.ad) || typeof e.sha12 !== 'string' || e.sha12.length !== 12) return null;
+      if (eslikDosyalar.some((x) => x.ad === e.ad)) return null;
+      const yol = path.join(dizin, e.ad);
+      let b;
+      try {
+        b = await fs.readFile(yol);
+      } catch {
+        return null;
+      }
+      if (b.length <= 0 || sha12Hesapla(b) !== e.sha12) return null;
+      if (e.boyut !== undefined && e.boyut !== b.length) return null;
+      eslikDosyalar.push({ ad: e.ad, sha12: e.sha12, boyut: b.length, dosya: yol });
+    }
+  }
+  const kancali = kancaVarMi(icerik, eslikDosyalar.map((e) => e.ad));
+  if (kancali && eslikDosyalar.length === 0) return null; // eşliksiz kancalı kanonik = sessiz kapanma
+  return { ...k, dosya, kancali, eslikDosyalar };
 }
 
 /**
@@ -328,6 +421,9 @@ function damgaSatiri(damga) {
   ];
   if (d.kanonikSurum) a.push(`surum=${d.kanonikSurum}`);
   if (Number.isFinite(d.degisen)) a.push(`degisen=${d.degisen}`);
+  // Eşlik (21.10): yazılan (eklenen+değişen) sayı; kanonik eşliksizse alan hiç basılmaz.
+  if (d.eslik && Number.isFinite(d.eslik.eklenen)) a.push(`eslik=${d.eslik.eklenen + d.eslik.degisen}`);
+  if (Number.isFinite(d.kancaliKorunan) && d.kancaliKorunan > 0) a.push(`kancali-korunan=${d.kancaliKorunan}`);
   return `EMPP_MOTOR ${a.join(' ')}`;
 }
 
@@ -376,14 +472,20 @@ async function motorDegistir(kokDizin, kanonikYol = KANONIK_YOLU_VARSAYILAN, opt
   const yedekKok = opts.yedekKok
     || path.join(path.dirname(path.resolve(kokDizin)), '.empp-eski', path.basename(kokDizin));
   const bulunanlar = await motorDosyalariniBul(kokDizin, opts);
+  const eslikAdlari = eslikAdlariOku(kanonik);
   const kopyalar = [];
 
   for (const rel of bulunanlar) {
     const tam = path.join(kokDizin, rel);
     let once;
     try { once = await dosyaDamgasiHesapla(tam); } catch { continue; }
-    const { karar, kopyaSurumu: ks } = degistirmeKarari(once.sha12, kanonik);
+    const ctx = await kopyaBaglami(tam, once.sha12, kanonik, eslikAdlari);
+    const { karar, kopyaSurumu: ks, neden } = degistirmeKarari(once.sha12, kanonik, ctx);
     const kayit = { dosya: rel, onceSha12: once.sha12, onceSurum: ks, karar, sonraSha12: once.sha12 };
+    if (neden) {
+      kayit.neden = neden;
+      log(`   motor ${rel}: ${once.sha12} KANCALI, kanonik kancasız — DOKUNULMADI (${neden})`);
+    }
     if (karar === 'eski') {
       const yedek = path.join(yedekKok, rel);
       await fs.ensureDir(path.dirname(yedek));
@@ -404,11 +506,16 @@ async function motorDegistir(kokDizin, kanonikYol = KANONIK_YOLU_VARSAYILAN, opt
     kopyalar.push(kayit);
   }
 
+  // EŞLİK: okuyucu köküne (ANA kopya) kanonik eşlik dosyaları — yalnız kanonikle aynı olan
+  // (ya da az önce kanonikle değişen) kopyanın yanına; etk/ iç kopyalarına yazılmaz.
+  const eslik = await eslikUygula(kokDizin, kopyalar, kanonik, yedekKok, log);
+
   let durum;
   if (!kanonik) durum = 'bilinmiyor';
   else if (kopyalar.length === 0) durum = 'motor-yok';
-  else if (kopyalar.some((k) => k.karar === 'hata' || k.karar === 'bilinmiyor')) durum = 'karisik';
-  else durum = kopyalar.every((k) => k.sonraSha12 === kanonik.sha12 || k.karar === 'yeni')
+  else if (kopyalar.some((k) => k.karar === 'hata' || k.karar === 'bilinmiyor') || eslik.hata > 0) {
+    durum = 'karisik';
+  } else durum = kopyalar.every((k) => k.sonraSha12 === kanonik.sha12 || k.karar === 'yeni')
     ? 'guncel' : 'karisik';
 
   const damga = {
@@ -420,11 +527,117 @@ async function motorDegistir(kokDizin, kanonikYol = KANONIK_YOLU_VARSAYILAN, opt
     kanonikSha12: kanonik ? kanonik.sha12 : null,
     kanonikSurum: kanonik ? kanonik.surum : null,
     degisen: kopyalar.filter((k) => k.karar === 'degisti').length,
+    // Kancalı olduğu için DOKUNULMAYAN kopya sayısı (kanonik kancasızken); >0 ise durum 'karisik'.
+    kancaliKorunan: kopyalar.filter((k) => k.neden === 'kancali').length,
     kopyalar,
     zaman: new Date().toISOString(),
   };
+  if (eslik.beklenen) damga.eslik = eslik;
   if (opts.paketJsonYaz !== false) await paketJsonaDamgaYaz(kokDizin, damga);
   return damga;
+}
+
+/** Kanonik eşlik dosya adları (yoksa []). SAF. */
+function eslikAdlariOku(kanonik) {
+  return kanonik && Array.isArray(kanonik.eslikDosyalar) ? kanonik.eslikDosyalar.map((e) => e.ad) : [];
+}
+
+/**
+ * Bir kopyanın içeriğinden ölçülen karar bağlamı. Kanca yalnız kopya kanonikten FARKLIYSA ve kanonik
+ * KANCASIZSA sorulur (aksi halde sonuç kararı etkilemez; 800 KB'ı boşuna okumayız). I/O.
+ */
+async function kopyaBaglami(tam, sha12, kanonik, eslikAdlari) {
+  if (!kanonik || sha12 === kanonik.sha12 || kanonik.kancali) return {};
+  return { kancali: await dosyaKancaliMi(tam, eslikAdlari) };
+}
+
+/**
+ * Tek eşlik dosyasını okuyucu köküne yazar: önce yanına geçici (geri okuma sha12), sonra varsa eski
+ * dosya AĞAÇ DIŞINA taşınır (silme yok), geçici asıl adına yeniden adlanır. Hata → eski geri konur.
+ * @returns {Promise<{dosya:string, ad:string, karar:'ayni'|'eklendi'|'degisti'|'hata', sha12:string,
+ *   onceSha12?:string, yedek?:string, hata?:string}>}
+ */
+async function tekEslikYaz(kokDizin, rel, e, yedekKok) {
+  const hedef = path.join(kokDizin, rel);
+  const kayit = { dosya: rel, ad: e.ad, karar: 'ayni', sha12: e.sha12 };
+  let mevcut = null;
+  try { mevcut = (await dosyaDamgasiHesapla(hedef)).sha12; } catch { mevcut = null; }
+  if (mevcut === e.sha12) return kayit;
+  const gecici = `${hedef}.empp-gecici`;
+  const yedek = path.join(yedekKok, rel);
+  let tasindi = false;
+  try {
+    await fs.copy(e.dosya, gecici, { overwrite: true });
+    if ((await dosyaDamgasiHesapla(gecici)).sha12 !== e.sha12) throw new Error('eşlik geri okuma tutmadı');
+    if (mevcut !== null) {
+      await fs.ensureDir(path.dirname(yedek));
+      await fs.move(hedef, yedek, { overwrite: true });
+      tasindi = true;
+      kayit.onceSha12 = mevcut;
+      kayit.yedek = yedek;
+    }
+    await fs.move(gecici, hedef);
+    kayit.karar = mevcut === null ? 'eklendi' : 'degisti';
+  } catch (err) {
+    kayit.karar = 'hata';
+    kayit.hata = err.message;
+    if (tasindi) {
+      try { await fs.move(yedek, hedef, { overwrite: true }); delete kayit.yedek; } catch { /* yedek yerinde kalır */ }
+    }
+    try {
+      if (await fs.pathExists(gecici)) {
+        await fs.ensureDir(path.dirname(yedek));
+        await fs.move(gecici, `${yedek}.hatali`, { overwrite: true });
+      }
+    } catch { /* geçici dosya kalırsa kapı eksik eşlik olarak yakalar */ }
+  }
+  return kayit;
+}
+
+/**
+ * Kanonik eşlik dosyalarını ANA kopyaların yanına yazar. SIRA: `motorDegistir` döngüsünden SONRA.
+ * @returns {Promise<{beklenen:boolean, adlar:string[], eklenen:number, degisen:number, ayni:number,
+ *   hata:number, kayitlar:Array<object>}>}
+ */
+async function eslikUygula(kokDizin, kopyalar, kanonik, yedekKok, log) {
+  const liste = kanonik && Array.isArray(kanonik.eslikDosyalar) ? kanonik.eslikDosyalar : [];
+  const ozet = { beklenen: liste.length > 0, adlar: liste.map((e) => e.ad),
+    eklenen: 0, degisen: 0, ayni: 0, hata: 0, kayitlar: [] };
+  if (!ozet.beklenen) return ozet;
+  const sayac = { eklendi: 'eklenen', degisti: 'degisen', ayni: 'ayni', hata: 'hata' };
+  for (const k of kopyalar) {
+    if (!anaKopyaMi(k.dosya) || k.sonraSha12 !== kanonik.sha12) continue;
+    const dizin = path.posix.dirname(k.dosya);
+    for (const e of liste) {
+      const rel = dizin === '.' ? e.ad : `${dizin}/${e.ad}`;
+      const kayit = await tekEslikYaz(kokDizin, rel, e, yedekKok);
+      ozet[sayac[kayit.karar]] += 1;
+      ozet.kayitlar.push(kayit);
+      if (kayit.karar !== 'ayni') log(`   eşlik ${rel}: ${kayit.karar}${kayit.hata ? ` (${kayit.hata})` : ''}`);
+    }
+  }
+  return ozet;
+}
+
+/**
+ * Kapı için eşlik denetimi (YAZMAZ): kanonikle AYNI olan her ANA kopyanın yanında kanonik eşlik
+ * dosyaları aynı sha12 ile var mı? `yeni` (kanonikten yüksek sürüm) kopya kendi soyunu taşır, istenmez.
+ */
+async function eslikDenetle(kokDizin, kopyalar, kanonik) {
+  const liste = kanonik && Array.isArray(kanonik.eslikDosyalar) ? kanonik.eslikDosyalar : [];
+  const eksik = [];
+  if (!liste.length) return { beklenen: false, eksik };
+  for (const k of kopyalar) {
+    if (!anaKopyaMi(k.dosya) || k.karar !== 'ayni') continue;
+    const dizin = path.posix.dirname(k.dosya);
+    for (const e of liste) {
+      const rel = dizin === '.' ? e.ad : `${dizin}/${e.ad}`;
+      let sha = null;
+      try { sha = (await dosyaDamgasiHesapla(path.join(kokDizin, rel))).sha12; } catch { sha = null; }
+      if (sha !== e.sha12) eksik.push({ dosya: rel, durum: sha === null ? 'yok' : 'farkli' });
+    }
+  }
+  return { beklenen: true, eksik };
 }
 
 /**
@@ -438,17 +651,30 @@ async function motorKapisi(kokDizin, kanonik) {
     return { gecti: null, kopyalar: [], sebep: 'kanonik bilinmiyor' };
   }
   const bulunanlar = await motorDosyalariniBul(kokDizin);
+  const eslikAdlari = eslikAdlariOku(kanonik);
   const kopyalar = [];
   for (const rel of bulunanlar) {
-    const d = await dosyaDamgasiHesapla(path.join(kokDizin, rel));
-    kopyalar.push({ dosya: rel, sha12: d.sha12, karar: degistirmeKarari(d.sha12, kanonik).karar });
+    const tam = path.join(kokDizin, rel);
+    const d = await dosyaDamgasiHesapla(tam);
+    const ctx = await kopyaBaglami(tam, d.sha12, kanonik, eslikAdlari);
+    const { karar, neden } = degistirmeKarari(d.sha12, kanonik, ctx);
+    kopyalar.push({ dosya: rel, sha12: d.sha12, karar, ...(neden ? { neden } : {}) });
   }
   if (kopyalar.length === 0) return { gecti: false, kopyalar, sebep: 'motor bulunamadı' };
   const kotu = kopyalar.filter((k) => k.karar !== 'ayni' && k.karar !== 'yeni');
+  const eslik = await eslikDenetle(kokDizin, kopyalar, kanonik);
+  const sebepler = [];
+  if (kotu.length) {
+    const kancali = kotu.filter((k) => k.neden === 'kancali').length;
+    sebepler.push(`${kotu.length} kopya kanonikten eski/bilinmiyor`
+      + (kancali ? ` (${kancali} kancalı, kanonik kancasız)` : ''));
+  }
+  if (eslik.eksik.length) sebepler.push(`${eslik.eksik.length} eşlik dosyası eksik/farklı`);
   return {
-    gecti: kotu.length === 0,
+    gecti: kotu.length === 0 && eslik.eksik.length === 0,
     kopyalar,
-    sebep: kotu.length ? `${kotu.length} kopya kanonikten eski/bilinmiyor` : 'tümü ≥ kanonik',
+    eslik,
+    sebep: sebepler.length ? sebepler.join(' · ') : 'tümü ≥ kanonik',
   };
 }
 
@@ -519,7 +745,14 @@ function rozetSurumuOkuEsz(kitapDizini, indexGoreli = 'index.html') {
 
 module.exports = {
   MOTOR_DOSYA_ADI,
+  ESLIK_AD_VARSAYILAN,
+  KANCA_IMZALARI,
   KANONIK_YOLU_VARSAYILAN,
+  sha12Hesapla,
+  kancaVarMi,
+  dosyaKancaliMi,
+  eslikAdGecerli,
+  eslikDenetle,
   surumParcala,
   surumKiyasla,
   kopyaSurumu,
