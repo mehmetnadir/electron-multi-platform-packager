@@ -30,7 +30,12 @@
  * SÜRÜM ZİNCİRİ (O4): motor sürüm etiketinin tabanı imzalı manifestin `uretim` tarihidir (yerel saat
  * değil: aynı yayın her makinede aynı taban). kanonik.json'a `gManifest {set, surum, onceki}` yazılır;
  * aynı setin kayıtlıdan DÜŞÜK sürümlü imzalı manifesti `dogrulanamadi` (tür `yeniden-oynatma`) —
- * CDN'e eski imzalı manifest + eski motor koyan biri kasayı geri saramaz.
+ * CDN'e eski imzalı manifest + eski motor koyan biri kasayı geri saramaz. Çapa doldur'da da korunur
+ * (`motor-kanonik-doldur.js` kanonikKur önceki gManifest'i taşır — 2. inceleme Ö1).
+ *
+ * GERİ KOYMA (2. inceleme Ö2): doldur'dan önce kanonik dizininin anlık görüntüsü alınır. doldur düşerse,
+ * yazılan kanonik doğrulanmazsa, merkezle eşleşmezse ya da diske yazılan motor/eşlik imzalı manifestin
+ * TAM sha256'sıyla tutmazsa önceki kanonik geri konur (yoksa yazılan kanonik.json yana alınır).
  */
 const fs = require('fs');
 const os = require('os');
@@ -122,6 +127,39 @@ function gManifestYaz(yol, gm) {
   fs.renameSync(gecici, yol);
 }
 
+/**
+ * Kanonik dizinindeki üç dosyanın anlık görüntüsü (Ö2 geri koyma): motor → eşlik → kanonik.json.
+ * Okunamayan dosya `veri: null`.
+ */
+function kanonikAnlik(kanonikYol) {
+  const dizin = path.dirname(kanonikYol);
+  return [[path.join(dizin, M.MOTOR_DOSYA_ADI), false], [path.join(dizin, ESLIK_AD), false], [kanonikYol, true]]
+    .map(([yol, kanonik]) => {
+      try { return { yol, kanonik, veri: fs.readFileSync(yol) }; } catch (e) { return { yol, kanonik, veri: null }; }
+    });
+}
+
+/**
+ * Anlık görüntüyü geri koyar (geçici dosya + yeniden adlandırma, aynı sıra). Önceden kanonik.json
+ * yoksa yazılanı yana alır (`.reddedildi-<ms>`, silmez) → kanonik YOK sayılır. Hata metni ya da null.
+ */
+function kanonikGeriKoy(anlik) {
+  try {
+    for (const { yol, kanonik, veri } of anlik) {
+      if (veri) {
+        const gecici = `${yol}.tmp-geri-${process.pid}`;
+        fs.writeFileSync(gecici, veri);
+        fs.renameSync(gecici, yol);
+      } else if (kanonik && fs.existsSync(yol)) {
+        fs.renameSync(yol, `${yol}.reddedildi-${Date.now()}`);
+      }
+    }
+    return null;
+  } catch (e) {
+    return String((e && e.message) || e);
+  }
+}
+
 /** Yerel kanonik bu CDN çiftine eşit mi (doğrulanmış kanonik + eşlik sha12). */
 function esitMi(yerel, motorSha, eslikSha) {
   return Boolean(yerel && yerel.sha12 === motorSha
@@ -194,6 +232,13 @@ async function esitle({ ayar = ayarlar(), getir = varsayilanGetir, doldur = vars
   } catch (e) {
     return { durum: 'dogrulanamadi', tur: 'doldur', sebep: `sürüm üretilemedi: ${e.message}` };
   }
+  // Ö2: doldur'dan ÖNCEKİ kanonik; yazım doğrulanamazsa geri konur (farklı kanonik diskte kalmaz).
+  const anlik = kanonikAnlik(ayar.kanonikYol);
+  const reddet = (tur, sebep) => {
+    const h = kanonikGeriKoy(anlik);
+    return { durum: 'dogrulanamadi', tur,
+      sebep: `${sebep}; ${h ? `önceki kanonik GERİ KONAMADI: ${h}` : 'önceki kanonik geri kondu'}` };
+  };
   let gecici = null;
   try {
     gecici = fs.mkdtempSync(path.join(os.tmpdir(), 'kanonik-esitle-'));
@@ -205,16 +250,26 @@ async function esitle({ ayar = ayarlar(), getir = varsayilanGetir, doldur = vars
       '--hedef', path.dirname(ayar.kanonikYol)]);
     log(`kanonik eşitleme: ${cikti}`);
   } catch (e) {
-    return { durum: 'dogrulanamadi', tur: 'doldur', sebep: `motor-kanonik-doldur: ${String(e.message || e).slice(0, 200)}` };
+    // doldur yarıda kalmış olabilir (motor yazıldı, kanonik.json yazılmadı): önceki kanonik geri.
+    return reddet('doldur', `motor-kanonik-doldur: ${String(e.message || e).slice(0, 200)}`);
   } finally {
     // Kendi açtığımız geçici dizin (kanonik hedefe atomik kopyalandı).
     if (gecici) { try { fs.rmSync(gecici, { recursive: true, force: true }); } catch (e) { /* bilgi */ } }
   }
   const son = M.kanonikDogrulaEsz(ayar.kanonikYol);
-  if (!son) return { durum: 'dogrulanamadi', tur: 'doldur', sebep: 'yazılan kanonik doğrulanmadı' };
+  if (!son) return reddet('doldur', 'yazılan kanonik doğrulanmadı');
   if (!esitMi(son, merkez.sha12, merkez.eslikSha12)) {
-    return { durum: 'dogrulanamadi', tur: 'uyusmazlik',
-      sebep: `kanonik ${son.sha12} ≠ merkez ${merkez.sha12}/${merkez.eslikSha12} (${gYayin}; CDN ${ms}/${es})` };
+    return reddet('uyusmazlik',
+      `kanonik ${son.sha12} ≠ merkez ${merkez.sha12}/${merkez.eslikSha12} (${gYayin}; CDN ${ms}/${es})`);
+  }
+  // Ö2: son kıyas TAM sha256 ile (sha12 = 48 bit): diske yazılan iki dosya imzalı manifestteki değer mi.
+  const imzali = (ad) => String((md.manifest.kabuk.find((k) => k && k.yol === `${tc.kitap}/${ad}`) || {}).sha256 || '');
+  const eslikDosya = (son.eslikDosyalar.find((e) => e.ad === ESLIK_AD) || {}).dosya;
+  const tamFark = [[son.dosya, M.MOTOR_DOSYA_ADI], [eslikDosya, ESLIK_AD]].filter(([yol, ad]) => {
+    try { return sha256(fs.readFileSync(yol)) !== imzali(ad); } catch (e) { return true; }
+  }).map(([, ad]) => ad);
+  if (tamFark.length) {
+    return reddet('uyusmazlik', `yazılan ${tamFark.join(', ')} imzalı manifestin tam sha256'sıyla tutmuyor (${gYayin})`);
   }
   try { gManifestYaz(ayar.kanonikYol, gm); } catch (e) {
     return { durum: 'dogrulanamadi', tur: 'doldur', sebep: `gManifest yazılamadı: ${e.message}` };
