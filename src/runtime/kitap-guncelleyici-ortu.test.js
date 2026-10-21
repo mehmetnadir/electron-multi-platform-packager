@@ -475,7 +475,12 @@ test('ortuSunucusunuKur: örtü yoksa protokole DOKUNMAZ (manifest yok → hiçb
   assert.strictEqual(r.durum, 'ortu-bos');
   s.electron.app.emit('ready');
   assert.deepStrictEqual(s.kayitlar, []);
-  assert.strictEqual(kapsam[kg.ZINCIR_ANAHTARI], undefined, 'zincir bile kurulmamalı');
+  // 2026-10-21 (canlı yenileme): zincir NESNESİ kurulur (K çözücüsünü buna ekler, oturum ortasında
+  // inen ilk G durumu da bağlanabilsin) ama protokole kayıt YAPILMAZ ve G çözücüsü yoktur.
+  const z = kapsam[kg.ZINCIR_ANAHTARI];
+  assert.ok(z, 'paylaşılan zincir nesnesi var');
+  assert.strictEqual(z.kurulu, null, 'zincir protokole kaydedilmedi');
+  assert.deepStrictEqual(z.cozuculer, [], 'G çözücüsü yok');
 });
 
 test('ortuSunucusunuKur: geçerli örtü ready\'de (pencereden önce) kurulur; index/43e23 örtüden, book2 404', async () => {

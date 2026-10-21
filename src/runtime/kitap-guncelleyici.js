@@ -1124,6 +1124,7 @@ async function guncellemeyiCalistir(p) {
       }
     }
 
+    rapor.uygulananSurum = manifest.surum;
     rapor.durum = 'guncellendi';
     rapor.sebep = 'tamam';
     gunluk(`[${ISARET}] güncellendi (${manifest.surum}) — kabuk ${rapor.kabukIndirilen}, `
@@ -1182,7 +1183,7 @@ async function guncellemeyiBaslat(p) {
     }
     const ortuKipi = kip.tur === 'ortu';
 
-    return await guncellemeyiCalistir({
+    const rapor = await guncellemeyiCalistir({
       taban: tabaniCoz(env, set && set.taban),
       set,
       kok,
@@ -1196,6 +1197,15 @@ async function guncellemeyiBaslat(p) {
       ortuKoku: ortuKipi ? kip.ortuKoku : '',
       tabanKimligi: ortuKipi ? tabanKimligiHesapla(setHam) : undefined,
     });
+    // CANLI YENİLEME (2026-10-21): Electron ana sürecinde, güncelleme uygulandıysa pencere aynı
+    // oturumda yenilenir (kurallar `canliYenilemeyiBaslat` üstünde). Akış arka planda koşar.
+    if (rapor && rapor.durum === 'guncellendi' && secenek.electron && typeof secenek.electron === 'object') {
+      const c = canliYenilemeyiBaslat({
+        electron: secenek.electron, kok, rapor, kip, env, set, gunluk: secenek.gunluk,
+      });
+      rapor.canli = c ? c.durum : 'yok';
+    }
+    return rapor;
   } catch (e) {
     gunluk(`[${ISARET}] başlatılamadı — uygulama normal devam ediyor`);
     return bos('baslatilamadi');
@@ -1231,8 +1241,10 @@ async function guncellemeyiBaslat(p) {
  *   • Taban kimliği (paketteki `empp-set.json`'un özeti) değişmişse (yeni paket kuruldu)
  *     örtü yüklenmez; güncelleyici yeni tabana göre yeniden kurar.
  * ATOMİK: yeni nesneler önce yazılır, durum TEK `rename` ile (`etkin.json`) değişir. Yarım
- * kalan güncelleme eski örtüyü bozmaz. Yeni durum SONRAKİ açılışta sunulur (oturum ortasında
- * menü/motor karışmasın); bu oturumun sunduğu nesneler budanmaz.
+ * kalan güncelleme eski örtüyü bozmaz. Yeni durum oturum ortasında KENDİLİĞİNDEN sunulmaz
+ * (menü/motor karışmasın); canlı yenileme (aşağıda, 2026-10-21) durumu YALNIZ pencereyi
+ * yenilediği anda değiştirir (ortuyuTazele), yenilenmezse sonraki açılışta sunulur. Bu oturumun
+ * sunduğu nesneler budanmaz.
  * ========================================================================== */
 
 const ORTU_DIZIN_ADI = 'empp-guncelleme';
@@ -1725,10 +1737,11 @@ async function ortuyaUygula(c) {
 
   rapor.eklenen = eklenen;
   rapor.cikarilan = cikarilan;
+  rapor.uygulananSurum = manifest.surum;
   rapor.durum = 'guncellendi';
   rapor.sebep = 'tamam';
   gunluk(`[${ISARET}] örtü güncellendi (${ortuKoku}) — kabuk ${rapor.kabukIndirilen}, eklenen `
-    + `${eklenen.length}, çıkarılan ${cikarilan.length}; sonraki açılışta sunulur`);
+    + `${eklenen.length}, çıkarılan ${cikarilan.length}; canlı yenilemede ya da sonraki açılışta sunulur`);
 }
 
 /* ------------------------------------------------------ örtü: sunum tarafı */
@@ -2146,9 +2159,33 @@ function ortuGunlukYazici(fsS, ortuKoku, ek) {
 }
 
 /**
+ * G çözücüsü: imzası doğrulanmış etkin durum `d` için `file:` zinciri çözücüsü. Açılışta
+ * (ortuSunucusunuKur) ve canlı yenilemede (ortuyuTazele) AYNI çözücü kurulur.
+ */
+function gCozucuUret(d, kok, fsS, log) {
+  let isabet = 0;
+  return (mutlak) => {
+    const r = ortuCozMutlak(d, kok, mutlak, fsS);
+    if (!r) return null;
+    if (isabet < 40) {
+      isabet += 1;
+      log(`[empp-ortu] ${r.tur === 'yok' ? 'gizli (404)' : 'örtüden'}: ${nodePath.relative(kok, mutlak)}`);
+    }
+    return r.tur === 'yok' ? { yok: true } : { yol: r.yol };
+  };
+}
+
+/** Örtü kökü → ana süreç bağlamı (canlı yenileme durumu açılıştaki zincire/kayda geçirir). */
+const SUNUCU = new Map();
+
+/**
  * ANA SÜREÇ GİRİŞİ — enjekte edilen blok bunu main.js yüklenirken (senkron) çağırır.
- * Windows'ta (yerinde kip) hiçbir şey yapmaz. Örtüde etkin durum yoksa hiçbir şey yapmaz
- * (protokole dokunulmaz). Varsa `ready` anında — pencere yüklenmeden — doğrular ve kurar.
+ * Windows'ta (yerinde kip) protokole dokunmaz. Örtüde etkin durum yoksa protokole dokunmaz; ama
+ * paylaşılan `file:` zincirini YİNE de kurar (2026-10-21, canlı yenileme): K kanalı çözücüsünü bu
+ * zincire ekler, oturum ortasında inen İLK G durumu da aynı zincire eklenebilir (Electron'da
+ * `file` şemasına tek kayıt yapılır; K doğrudan kayıt yapmışsa G sonradan bağlanamazdı). Etkin
+ * durum varsa `ready` anında — pencere yüklenmeden — doğrular ve kurar. Her kipte kullanıcı
+ * etkileşimi izleyicisini kurar (canlı yenilemenin "20 sn etkileşim yok" kuralı).
  * **İstisna fırlatmaz.**
  * @param {{electron:object, kok:string, env?:object, ortuKoku?:string, set?:object,
  *          platform?:string, gunluk?:function, kapsam?:object}} p
@@ -2162,14 +2199,18 @@ function ortuSunucusunuKur(p) {
     const app = electron ? electron.app : null;
     const kok = String(o.kok || '');
     if (!kok) return { durum: 'kok-yok' };
+    if (canliAcikMi(env)) etkilesimIzleyicisiniKur(app, electron && electron.webContents);
     const fsS = require('fs');
     const kip = kipCoz({ kok, env, electron, platform: o.platform, ortuKoku: o.ortuKoku });
     if (kip.tur !== 'ortu') return { durum: kip.tur, sebep: kip.sebep || '' };
     const ortuKoku = kip.ortuKoku;
-    if (!fsS.existsSync(nodePath.join(ortuKoku, ORTU_ETKIN))) return { durum: 'ortu-bos', ortuKoku };
     if (!app) return { durum: 'app-yok', ortuKoku };
-    const log = ortuGunlukYazici(fsS, ortuKoku, o.gunluk);
     const zincir = dosyaOrtusuZinciri(o.kapsam);
+    const baglam = { kok, set: o.set, electron, zincir, env, gunluk: o.gunluk, log: null };
+    SUNUCU.set(ortuKoku, baglam);
+    if (!fsS.existsSync(nodePath.join(ortuKoku, ORTU_ETKIN))) return { durum: 'ortu-bos', ortuKoku };
+    const log = ortuGunlukYazici(fsS, ortuKoku, o.gunluk);
+    baglam.log = log;
     const sonuc = { durum: 'bekliyor', ortuKoku, yontem: null, sebep: '' };
     const kur = () => {
       try {
@@ -2182,24 +2223,15 @@ function ortuSunucusunuKur(p) {
           log(`[empp-ortu] örtü YÜKLENMEDİ (${d.sebep}) — paketin kendi dosyaları sunuluyor`);
           return;
         }
-        let isabet = 0;
-        zincir.ekle('set-guncelleme', G_ONCELIK, (mutlak) => {
-          const r = ortuCozMutlak(d, kok, mutlak, fsS);
-          if (!r) return null;
-          if (isabet < 40) {
-            isabet += 1;
-            log(`[empp-ortu] ${r.tur === 'yok' ? 'gizli (404)' : 'örtüden'}: ${nodePath.relative(kok, mutlak)}`);
-          }
-          return r.tur === 'yok' ? { yok: true } : { yol: r.yol };
-        });
+        zincir.ekle('set-guncelleme', G_ONCELIK, gCozucuUret(d, kok, fsS, log));
         const k = zincir.kur({ protocol: electron.protocol, net: electron.net, log });
         sonuc.durum = k.yontem === 'yok' ? 'kurulamadi' : 'kuruldu';
         sonuc.yontem = k.yontem;
         if (sonuc.durum === 'kuruldu') {
           // Renderer fs-shim'i (kitap okuyucusunun fs okumaları) AYNI etkin durumu okusun.
-          const env = o.env || process.env;
           env[ORTU_ENV_ETKIN] = ortuKoku;
           env[ORTU_ENV_SURUM] = String(d.surum);
+          baglam.sunulanSurum = String(d.surum);
         }
         log(`[empp-ortu] örtü etkin: sürüm ${String(d.surum).slice(0, 12)}…, ${d.ortuYollari.size} kabuk `
           + `dosyası, eklenen [${[...d.eklenen].join(',')}], gizlenen [${[...d.cikarilan].join(',')}] `
@@ -2214,6 +2246,459 @@ function ortuSunucusunuKur(p) {
     else if (typeof app.prependOnceListener === 'function') app.prependOnceListener('ready', kur);
     else if (typeof app.once === 'function') app.once('ready', kur);
     return sonuc;
+  } catch (e) {
+    return { durum: 'hata', sebep: e && e.message };
+  }
+}
+
+/**
+ * ÖRTÜYÜ TAZELE — oturum ortasında uygulanan durumu (yeni `etkin.json`) ana sürecin SUNDUĞU durum
+ * yapar: imza + nesneler açılıştaki gibi yeniden doğrulanır, G çözücüsü zincirde değiştirilir
+ * (zincir kurulu değilse kurulur), renderer fs-shim işaretleri güncellenir. Canlı yenileme bunu
+ * pencere yenilenmeden HEMEN ÖNCE çağırır: "Sonra" denirse oturum eski durumla tutarlı sürer.
+ * **İstisna fırlatmaz.**
+ * @returns {{tamam:boolean, sebep?:string, surum?:string, yontem?:string}}
+ */
+function ortuyuTazele(o) {
+  try {
+    const ortuKoku = nodePath.resolve(String((o && o.ortuKoku) || ''));
+    const b = SUNUCU.get(ortuKoku) || {};
+    const electron = (o && o.electron) || b.electron;
+    const kok = String((o && o.kok) || b.kok || '');
+    const env = (o && o.env) || b.env || process.env;
+    const fsS = (o && o.fsSenkron) || require('fs');
+    if (!electron || !kok) return { tamam: false, sebep: 'baglam-yok' };
+    const log = b.log || ortuGunlukYazici(fsS, ortuKoku, (o && o.gunluk) || b.gunluk);
+    b.log = log;
+    const d = ortuDurumuYukle({ kok, ortuKoku, set: (o && o.set) || b.set, fsSenkron: fsS });
+    if (!d.gecerli) return { tamam: false, sebep: d.sebep };
+    const zincir = b.zincir || dosyaOrtusuZinciri((o && o.kapsam) || undefined);
+    zincir.ekle('set-guncelleme', G_ONCELIK, gCozucuUret(d, kok, fsS, log));
+    const k = zincir.kur({ protocol: electron.protocol, net: electron.net, log });
+    if (k.yontem === 'yok') return { tamam: false, sebep: 'protokol-kurulamadi' };
+    const onceki = OTURUM.get(ortuKoku) || new Set();
+    OTURUM.set(ortuKoku, new Set([...onceki, ...d.nesneler]));
+    env[ORTU_ENV_ETKIN] = ortuKoku;
+    env[ORTU_ENV_SURUM] = String(d.surum);
+    b.sunulanSurum = String(d.surum);
+    log(`[empp-ortu] örtü tazelendi (canlı): sürüm ${d.surum}, ${d.ortuYollari.size} kabuk dosyası `
+      + `(file: ${k.yontem})`);
+    return { tamam: true, surum: String(d.surum), yontem: k.yontem };
+  } catch (e) {
+    return { tamam: false, sebep: 'hata:' + (e && e.message) };
+  }
+}
+
+/* ==========================================================================
+ * CANLI YENİLEME — güncelleme aynı oturumda görünür (2026-10-21)
+ *
+ * Nadir (21.10): "Normal kullanıcılara kapa aç diyemeyiz. Kendini yenilese, aynı yerde gelse."
+ * ÖLÇÜM (LL2/LL4, ProBook): G açılıştan 7–10 sn sonra iniyordu, yeni motor ancak bir SONRAKİ
+ * açılışta yükleniyordu. Sebep: ana süreç örtü durumunu `ready` anında BİR KEZ yükler, `file:`
+ * çözücüsü o durumu kapatır; renderer kendini yenilese de eski dosyaları alırdı.
+ *
+ * AKIŞ: güncelleme `guncellendi` → hedef pencere (dosyası paket kökünde olan pencere) → sayfa
+ * yüklenmesi biter → durum yoklaması (executeJavaScript) → karar → yenileme anında örtü tazelenir
+ * (ortuyuTazele) → okunan sayfa `defaultPageNo`'ya yazılır → `reloadIgnoringCache`.
+ * NEDEN ANA SÜREÇ: örtü durumunu yalnız ana süreç değiştirebilir; yoklama, rozet ve yenileme
+ * preload ya da yeni renderer kodu gerektirmeden `webContents` üzerinden yapılır.
+ *
+ * KURALLAR (book-update 81af5082 PWA 5.95 ile AYNI):
+ *   1) pencere gizli (simge durumunda / görünmez / document.hidden) → hemen yenile;
+ *   2) görünür, açık etkinlik yok, son 20 sn'de dokunma/tuş yok → yenile;
+ *   3) meşgul → rozet, 10 sn geri sayım (etkileşim baştan başlatmaz) · Şimdi · Sonra. "Sonra" =
+ *      bu sürüm için otomatik yenileme yok; rozet "Yenile" düğmesiyle kalır;
+ *   4) okunan sayfa korunur: `zkitapState.page.id + 1` → URL `defaultPageNo` (okunamazsa URL aynı);
+ *   5) aynı sürüm için EN ÇOK BİR yenileme (ana süreç belleği; yenileme kararı önce yazılır).
+ * Electron'a özel ek: kitap İNDİR sürüyorsa (`zkitapState.module.checkUpdates[*].status ===
+ * 'START'`) yenileme yok — 5 sn'de bir yeniden bakılır (yenileme indirmeyi keserdi).
+ * Etkileşim izlenemiyorsa (izleyici kurulamadı) kullanıcı meşgul sayılır: yalnız rozet.
+ * Yoklama başarısızsa yenileme YOK (eski davranış: sonraki açılış).
+ *
+ * TEK YENİLEME SAHİBİ: Etkinlik'in 43 öz-güncellemesi (2b111 v3.6, m-bag.js) yenileme yapmaz
+ * (etkisi sonraki açılış) ve asar paketlerde hiç koşmaz; v3.7'de `empp-set-guncelleyici.js`
+ * görürse (kök ya da 43 klasörünün üstü) hiç koşmayacak. Bu dosyanın ADI ve YERİ işarettir —
+ * değişirse Etkinlik oturumuna bildirilir.
+ * Kapatma: `EMPP_G_CANLI_YENILEME=0`.
+ * ========================================================================== */
+
+const CANLI_ENV = 'EMPP_G_CANLI_YENILEME';
+const CANLI_ETKILESIM_MS = 20000;
+const CANLI_GERI_SAYIM_SN = 10;
+const CANLI_YUKLEME_BEKLE_MS = 15000;
+const CANLI_YERLESME_MS = 1500;
+const CANLI_INDIRME_ARA_MS = 5000;
+const CANLI_JS_SURESI_MS = 4000;
+/** "Etkileşim" sayılan girdi türleri (PWA: pointerdown, mousedown, touchstart, keydown, wheel). */
+const ETKILESIM_TURLERI = new Set(['mouseDown', 'pointerDown', 'touchStart', 'keyDown', 'rawKeyDown',
+  'mouseWheel', 'gestureTap', 'gestureTapDown', 'gestureScrollBegin']);
+/** webContents → son etkileşim (ms). */
+const ETKILESIM = new WeakMap();
+const IZLEYICI = { kuruldu: false, uygulamalar: new WeakSet() };
+/** `<kök>|<sürüm>` → canlı yenileme durumu (kural 5: süreç boyunca tek yenileme). */
+const CANLI = new Map();
+
+function canliAcikMi(env = process.env) {
+  return String((env && env[CANLI_ENV]) || '').trim() !== '0';
+}
+
+function etkilesimIzle(wc) {
+  if (!wc || typeof wc.on !== 'function' || wc.__emppEtkilesim) return;
+  wc.__emppEtkilesim = true;
+  wc.on('input-event', (olay, girdi) => {
+    try { if (girdi && ETKILESIM_TURLERI.has(girdi.type)) ETKILESIM.set(wc, Date.now()); } catch (e) {}
+  });
+}
+
+/** Uygulama başına bir kez: her (gelecek ve var olan) webContents'in girdi olaylarını izler. */
+function etkilesimIzleyicisiniKur(app, webContentsMod) {
+  try {
+    if (!app || typeof app.on !== 'function') return IZLEYICI.kuruldu;
+    if (!IZLEYICI.uygulamalar.has(app)) {
+      IZLEYICI.uygulamalar.add(app);
+      app.on('web-contents-created', (olay, wc) => etkilesimIzle(wc));
+    }
+    try {
+      if (webContentsMod && typeof webContentsMod.getAllWebContents === 'function') {
+        webContentsMod.getAllWebContents().forEach(etkilesimIzle);
+      }
+    } catch (e) {}
+    IZLEYICI.kuruldu = true;
+  } catch (e) {}
+  return IZLEYICI.kuruldu;
+}
+
+/**
+ * KARAR — SAF. `g`: {gizli, etkinlik, indirme, sonEtkilesim (ms, 0 = hiç), simdi, izleniyor,
+ * yenilendi, sonra}. Çıktı: `yok` | `bekle` | `yenile` | `rozet` | `rozet-elle`.
+ */
+function canliKarar(g) {
+  if (!g || g.yenilendi) return 'yok';
+  if (g.indirme) return 'bekle';
+  if (g.sonra) return 'rozet-elle';
+  if (g.gizli) return 'yenile';
+  if (g.etkinlik) return 'rozet';
+  if (!g.izleniyor) return 'rozet';
+  const son = Number(g.sonEtkilesim) || 0;
+  if (son > 0 && (Number(g.simdi) || 0) - son < CANLI_ETKILESIM_MS) return 'rozet';
+  return 'yenile';
+}
+
+/* ---- renderer'da koşan parçalar (executeJavaScript ile; `W` = window). Bağımlılıksız ES5. ---- */
+
+/** Yoklama: gizli mi, açık etkinlik / indirme var mı, okunan sayfa sırası. */
+function rYokla(W) {
+  var D = W.document, r = { gizli: !!(D && D.hidden), etkinlik: false, indirme: false, sira: null };
+  try {
+    var s = W.zkitapState;
+    if (s) {
+      if ((s.activity && s.activity.selectedActivity)
+        || (s.interactionActivity && s.interactionActivity.selectedActivity)) r.etkinlik = true;
+      if (s.page && typeof s.page.id === 'number' && s.page.id >= 0 && Math.floor(s.page.id) === s.page.id) r.sira = s.page.id;
+      var cu = s.module && s.module.checkUpdates;
+      if (cu) for (var k in cu) { if (cu[k] && cu[k].status === 'START') r.indirme = true; }
+    }
+  } catch (e) {}
+  try { if (W.interactionFullscreen) r.etkinlik = true; } catch (e) {}
+  try {
+    var ler = D.querySelectorAll('iframe, [role="dialog"], [aria-modal="true"], dialog[open]');
+    for (var i = 0; i < ler.length; i++) {
+      var el = ler[i];
+      if (el.tagName === 'IFRAME' && /[?&]prefetch=1/.test(el.getAttribute('src') || '')) continue;
+      var b = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+      if (b && (b.width < 2 || b.height < 2)) continue;
+      r.etkinlik = true; break;
+    }
+  } catch (e) {}
+  return r;
+}
+
+/**
+ * Rozet (PWA #bk-surum ile aynı görünüm). `a.geriSayim` true: "Kitap güncellendi, N sn içinde
+ * yenilenecek · Şimdi · Sonra"; false: "Kitabın yeni sürümü hazır · Yenile · Sonra".
+ * Bir SONRAKİ kullanıcı kararını döner: `simdi` | `sure` (geri sayım bitti) | `sonra` (geri sayım
+ * durdu, rozet elle kalır) | `kapat` (rozet kapandı).
+ */
+function rRozet(W, a) {
+  var D = W.document;
+  var g = W.__emppGCanli;
+  if (!g || !g.kutu || !g.kutu.parentNode) {
+    g = W.__emppGCanli = { bekleyen: [] };
+    g.karar = function (k) {
+      var l = g.bekleyen; g.bekleyen = [];
+      for (var i = 0; i < l.length; i++) { try { l[i](k); } catch (e) {} }
+    };
+    if (!D.getElementById('empp-g-surum-css')) {
+      var css = D.createElement('style');
+      css.id = 'empp-g-surum-css';
+      css.textContent = '#empp-g-surum{position:fixed;left:50%;bottom:20px;'
+        + 'transform:translateX(-50%);z-index:2147483000;display:flex;align-items:center;'
+        + 'gap:10px;max-width:calc(100vw - 32px);padding:10px 10px 10px 16px;'
+        + 'border-radius:10px;background:#1f2430;color:#f2f4f8;'
+        + 'font:500 14px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;'
+        + 'box-shadow:0 6px 24px rgba(0,0,0,.28)}'
+        + '#empp-g-surum button{font:inherit;border:0;border-radius:7px;cursor:pointer}'
+        + '#empp-g-surum .bk-ev{background:#3b82f6;color:#fff;padding:7px 14px}'
+        + '#empp-g-surum .bk-ev[disabled]{opacity:.7;cursor:default}'
+        + '#empp-g-surum .bk-sonra{background:transparent;color:#aab2c0;padding:7px 10px}'
+        + '@media(max-width:420px){#empp-g-surum{left:16px;right:16px;transform:none}}';
+      (D.head || D.documentElement).appendChild(css);
+    }
+    var kutu = g.kutu = D.createElement('div');
+    kutu.id = 'empp-g-surum';
+    kutu.setAttribute('role', 'status');
+    var metin = D.createElement('span');
+    var evet = D.createElement('button'); evet.className = 'bk-ev'; evet.type = 'button';
+    var sonra = D.createElement('button'); sonra.className = 'bk-sonra'; sonra.type = 'button';
+    sonra.textContent = 'Sonra';
+    g.kalan = a && a.geriSayim ? a.sn : 0;
+    g.sayac = null;
+    g.yaz = function () {
+      if (g.sayac) { metin.textContent = 'Kitap güncellendi, ' + g.kalan + ' sn içinde yenilenecek.'; evet.textContent = 'Şimdi'; }
+      else { metin.textContent = 'Kitabın yeni sürümü hazır.'; evet.textContent = 'Yenile'; }
+    };
+    var durdur = function () { if (g.sayac) { W.clearInterval(g.sayac); g.sayac = null; } };
+    evet.addEventListener('click', function () {
+      durdur(); evet.disabled = true; evet.textContent = 'Yenileniyor...'; g.karar('simdi');
+    });
+    sonra.addEventListener('click', function () {
+      if (g.sayac) { durdur(); g.yaz(); g.karar('sonra'); return; }
+      if (kutu.parentNode) kutu.parentNode.removeChild(kutu);
+      g.karar('kapat');
+    });
+    if (a && a.geriSayim) {
+      g.sayac = W.setInterval(function () {
+        if (!g.sayac) return;
+        g.kalan -= 1;
+        if (g.kalan > 0) { g.yaz(); return; }
+        durdur(); evet.disabled = true; evet.textContent = 'Yenileniyor...'; g.karar('sure');
+      }, 1000);
+    }
+    g.yaz();
+    kutu.appendChild(metin); kutu.appendChild(evet); kutu.appendChild(sonra);
+    D.body.appendChild(kutu);
+  }
+  return new Promise(function (coz) { g.bekleyen.push(coz); });
+}
+
+/** Rozet duruyorsa bir sonraki kararı, yoksa `kapat` döner. */
+function rRozetBekle(W) {
+  var g = W.__emppGCanli;
+  if (!g || !g.kutu || !g.kutu.parentNode) return 'kapat';
+  return new Promise(function (coz) { g.bekleyen.push(coz); });
+}
+
+/**
+ * Yenilemeden hemen önce: okunan sayfa URL'ye yazılır (history.replaceState — yeni geçmiş girdisi
+ * YOK; okuyucu açılışta `defaultPageNo`'yu son sayfadan önce okur), renderer fs-shim işaretleri
+ * tazelenir. Yazılan `defaultPageNo`'yu (ya da 0) döner.
+ */
+function rSayfayiKoru(W, a) {
+  var no = 0;
+  try {
+    var s = W.zkitapState, id = s && s.page ? s.page.id : undefined;
+    if (typeof id === 'number' && id >= 0 && Math.floor(id) === id) no = id + 1;
+  } catch (e) {}
+  if (no) {
+    try {
+      var u = new W.URL(W.location.href);
+      u.searchParams.set('defaultPageNo', String(no));
+      W.history.replaceState(W.history.state, '', u.toString());
+    } catch (e) { no = 0; }
+  }
+  try {
+    var env = W.process && W.process.env;
+    if (env && a && a.env) for (var k in a.env) { if (a.env[k]) env[k] = a.env[k]; }
+  } catch (e) {}
+  return no;
+}
+
+/** Renderer işlevini `executeJavaScript` metnine çevirir: `(fn)(window, <arg>)`. */
+function rCagri(fn, arg) {
+  return '(' + fn.toString() + ')(window' + (arg === undefined ? '' : ', ' + JSON.stringify(arg)) + ')';
+}
+
+/** Hedef pencere: dosyası paket kökünde olan pencere (odaktaki önce). */
+function canliPencereSec(BrowserWindow, kok) {
+  try {
+    const urlMod = require('url');
+    const k = nodePath.resolve(String(kok || ''));
+    const altinda = (w) => {
+      try {
+        if (!w || (w.isDestroyed && w.isDestroyed()) || !w.webContents) return false;
+        const adres = String(w.webContents.getURL() || '');
+        if (!/^file:/i.test(adres)) return false;
+        const y = nodePath.resolve(urlMod.fileURLToPath(adres.split('#')[0].split('?')[0]));
+        const r = nodePath.relative(k, y);
+        return !r.startsWith('..') && !nodePath.isAbsolute(r);
+      } catch (e) { return false; }
+    };
+    const odak = typeof BrowserWindow.getFocusedWindow === 'function' ? BrowserWindow.getFocusedWindow() : null;
+    if (altinda(odak)) return odak;
+    const hepsi = typeof BrowserWindow.getAllWindows === 'function' ? BrowserWindow.getAllWindows() : [];
+    return hepsi.find(altinda) || null;
+  } catch (e) { return null; }
+}
+
+/**
+ * CANLI YENİLEMEYİ BAŞLAT — `guncellemeyiBaslat` güncelleme `guncellendi` dönünce çağırır.
+ * Hemen döner; akış arka planda koşar. **İstisna fırlatmaz.**
+ * @param {{electron:object, kok:string, rapor:object, kip:{tur:string, ortuKoku?:string},
+ *          env?:object, set?:object, gunluk?:function, izleniyor?:boolean, fsSenkron?:object,
+ *          saat?:{simdi:function, zamanla:function}}} p
+ * @returns {{durum:string, surum?:string, bitti?:Promise<object>, ic?:object}}
+ */
+function canliYenilemeyiBaslat(p) {
+  const o = p || {};
+  try {
+    const env = o.env || process.env;
+    if (!canliAcikMi(env)) return { durum: 'kapali' };
+    const rapor = o.rapor || {};
+    if (rapor.durum !== 'guncellendi') return { durum: 'gerek-yok' };
+    const electron = o.electron && typeof o.electron === 'object' ? o.electron : null;
+    const BW = electron && electron.BrowserWindow;
+    if (!BW) return { durum: 'electron-yok' };
+    const kip = o.kip || {};
+    const ortuKipi = kip.tur === 'ortu' && !!kip.ortuKoku;
+    const fsS = o.fsSenkron || require('fs');
+    let surum = '';
+    if (ortuKipi) {
+      try {
+        surum = String(JSON.parse(fsS.readFileSync(nodePath.join(kip.ortuKoku, ORTU_ETKIN), 'utf8')).surum || '');
+      } catch (e) { surum = ''; }
+      if (!surum) return { durum: 'surum-yok' };
+      const b = SUNUCU.get(nodePath.resolve(kip.ortuKoku));
+      if (b && b.sunulanSurum === surum) return { durum: 'zaten-sunuluyor', surum };
+    } else {
+      surum = 'yerinde:' + String(rapor.uygulananSurum || rapor.kuruluSurum || '?');
+    }
+    const anahtar = nodePath.resolve(String(ortuKipi ? kip.ortuKoku : (o.kok || ''))) + '|' + surum;
+    if (CANLI.has(anahtar)) return { durum: 'zaten', surum };
+    const durum = { surum, yenilendi: false, sonra: false, karar: [], sayfaNo: 0, son: '' };
+    CANLI.set(anahtar, durum);
+    const gunluk = typeof o.gunluk === 'function' ? o.gunluk : null;
+    const log = ortuKipi
+      ? ortuGunlukYazici(fsS, kip.ortuKoku, gunluk)
+      : (m) => { try { (gunluk || console.log)(m); } catch (e) {} };
+    const saat = o.saat || { simdi: () => Date.now(), zamanla: (f, ms) => setTimeout(f, ms) };
+    const bekle = (ms) => new Promise((c) => saat.zamanla(c, ms));
+    const sinirli = (pr, ms) => Promise.race([pr, bekle(ms).then(() => { throw new Error('zaman-asimi'); })]);
+    const izleniyor = o.izleniyor !== undefined ? !!o.izleniyor : IZLEYICI.kuruldu;
+    let bitir;
+    const bitti = new Promise((c) => { bitir = c; });
+    const son = (s) => { if (!durum.son) { durum.son = s; bitir(durum); } };
+
+    const pencere = canliPencereSec(BW, o.kok);
+    if (!pencere) {
+      log(`[empp-canli] ${surum}: pencere yok — yenileme yok (sonraki açılış)`);
+      son('pencere-yok');
+      return { durum: 'pencere-yok', surum, bitti, ic: durum };
+    }
+    const wc = pencere.webContents;
+    const js = (kod) => sinirli(Promise.resolve().then(() => wc.executeJavaScript(kod, true)), CANLI_JS_SURESI_MS);
+
+    const yuklenmeyiBekle = () => new Promise((c) => {
+      let tamam = false;
+      const bit = () => { if (tamam) return; tamam = true; saat.zamanla(c, CANLI_YERLESME_MS); };
+      try {
+        if (typeof wc.isLoading !== 'function' || !wc.isLoading()) { bit(); return; }
+        wc.once('did-stop-loading', bit);
+      } catch (e) { bit(); return; }
+      saat.zamanla(bit, CANLI_YUKLEME_BEKLE_MS);
+    });
+
+    const yenile = async (neden) => {
+      if (durum.yenilendi) return;
+      durum.yenilendi = true; // kural 5: karar önce yazılır
+      if (ortuKipi) {
+        const t = ortuyuTazele({
+          ortuKoku: kip.ortuKoku, kok: o.kok, electron, env, set: o.set, fsSenkron: fsS, gunluk,
+        });
+        if (!t.tamam) {
+          log(`[empp-canli] ${surum}: örtü tazelenemedi (${t.sebep}) — yenileme yok (sonraki açılış)`);
+          son('tazelenemedi');
+          return;
+        }
+      }
+      const yEnv = {};
+      if (ortuKipi) { yEnv[ORTU_ENV_ETKIN] = env[ORTU_ENV_ETKIN]; yEnv[ORTU_ENV_SURUM] = env[ORTU_ENV_SURUM]; }
+      try { durum.sayfaNo = Number(await js(rCagri(rSayfayiKoru, { env: yEnv }))) || 0; } catch (e) { durum.sayfaNo = 0; }
+      try {
+        if (typeof wc.reloadIgnoringCache === 'function') wc.reloadIgnoringCache(); else wc.reload();
+      } catch (e) {
+        log(`[empp-canli] ${surum}: yenilenemedi (${e && e.message})`);
+        son('yenilenemedi');
+        return;
+      }
+      log(`[empp-canli] ${surum}: pencere yenilendi (${neden}; defaultPageNo ${durum.sayfaNo || 'yok'})`);
+      son('yenilendi');
+    };
+
+    // NESİL: her değerlendirme yeni nesil açar (sayfa değişti, indirme yoklaması). Eski nesil
+    // (kaybolan sayfanın rozeti, eski yoklama) sonuç doğursa da yok sayılır — çift rozet / çift
+    // yoklama zinciri olmaz.
+    let nesil = 0;
+    const rozetSur = async (k, gecerli) => {
+      log(`[empp-canli] ${surum}: kullanıcı meşgul — rozet (${k === 'rozet' ? CANLI_GERI_SAYIM_SN + ' sn geri sayım' : 'elle'})`);
+      let kr;
+      try {
+        kr = await wc.executeJavaScript(rCagri(rRozet, { geriSayim: k === 'rozet', sn: CANLI_GERI_SAYIM_SN }), true);
+      } catch (e) { return; } // sayfa değişti: did-finish-load yeniden değerlendirir
+      while (gecerli()) {
+        durum.karar.push('rozet:' + kr);
+        if (kr === 'simdi' || kr === 'sure') { await yenile(kr); return; }
+        if (kr === 'kapat') { log(`[empp-canli] ${surum}: rozet kapatıldı — sonraki açılışta`); return; }
+        if (kr === 'sonra') {
+          durum.sonra = true;
+          log(`[empp-canli] ${surum}: Sonra — bu sürüm için otomatik yenileme yok`);
+        }
+        try { kr = await wc.executeJavaScript(rCagri(rRozetBekle), true); } catch (e) { return; }
+      }
+    };
+
+    const degerlendir = async () => {
+      const benim = ++nesil;
+      const gecerli = () => benim === nesil && !durum.yenilendi && !durum.son;
+      if (!gecerli()) return;
+      try { if (pencere.isDestroyed && pencere.isDestroyed()) { son('pencere-kapandi'); return; } } catch (e) {}
+      await yuklenmeyiBekle();
+      if (!gecerli()) return;
+      let y;
+      try { y = await js(rCagri(rYokla)); } catch (e) {
+        if (!gecerli()) return;
+        log(`[empp-canli] ${surum}: sayfa yoklanamadı (${e && e.message}) — yenileme yok (sonraki açılış)`);
+        son('yoklanamadi');
+        return;
+      }
+      if (!gecerli()) return;
+      let gizli = !!(y && y.gizli);
+      try {
+        gizli = gizli || !!(pencere.isMinimized && pencere.isMinimized())
+          || !!(pencere.isVisible && !pencere.isVisible());
+      } catch (e) {}
+      const sonEtkilesim = ETKILESIM.get(wc) || 0;
+      const k = canliKarar({
+        gizli, etkinlik: !!(y && y.etkinlik), indirme: !!(y && y.indirme),
+        sonEtkilesim, simdi: saat.simdi(), izleniyor,
+        yenilendi: durum.yenilendi, sonra: durum.sonra,
+      });
+      durum.karar.push(k);
+      if (k !== 'bekle' || durum.karar.length === 1) {
+        log(`[empp-canli] ${surum}: karar ${k} (gizli ${gizli ? 1 : 0}, etkinlik ${y && y.etkinlik ? 1 : 0}, `
+          + `indirme ${y && y.indirme ? 1 : 0}, etkileşim ${sonEtkilesim ? Math.round((saat.simdi() - sonEtkilesim) / 1000) + ' sn önce' : 'yok'}`
+          + `${izleniyor ? '' : ', izleyici yok'})`);
+      }
+      if (k === 'yok') return;
+      if (k === 'bekle') { saat.zamanla(() => { if (benim === nesil) degerlendir(); }, CANLI_INDIRME_ARA_MS); return; }
+      if (k === 'yenile') { await yenile(gizli ? 'gizli' : 'bos'); return; }
+      await rozetSur(k, gecerli);
+    };
+
+    // Sayfa değişirse (menü → kitap, kitap içi gezinme) rozet kaybolur: yeni sayfada yeniden değerlendir.
+    try { wc.on('did-finish-load', () => { degerlendir(); }); } catch (e) {}
+    log(`[empp-canli] ${surum}: güncelleme indi — canlı yenileme değerlendiriliyor`);
+    degerlendir();
+    return { durum: 'bekliyor', surum, bitti, ic: durum };
   } catch (e) {
     return { durum: 'hata', sebep: e && e.message };
   }
@@ -2294,4 +2779,21 @@ module.exports = {
   dosyaOrtusuZinciri,
   zincirKur,
   ortuSunucusunuKur,
+  // Canlı yenileme (2026-10-21)
+  CANLI_ENV,
+  CANLI_ETKILESIM_MS,
+  CANLI_GERI_SAYIM_SN,
+  ETKILESIM_TURLERI,
+  canliAcikMi,
+  canliKarar,
+  canliPencereSec,
+  canliYenilemeyiBaslat,
+  etkilesimIzleyicisiniKur,
+  gCozucuUret,
+  ortuyuTazele,
+  rCagri,
+  rRozet,
+  rRozetBekle,
+  rSayfayiKoru,
+  rYokla,
 };
