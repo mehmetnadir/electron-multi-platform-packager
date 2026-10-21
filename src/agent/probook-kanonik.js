@@ -137,6 +137,9 @@ function sapmaDurumu({ env = process.env, saat = () => Date.now(), yerelImpl = y
  * /result kanonik özetini merkez damgasına göre düzeltir. Yalnız `guncel` olan durum ele alınır:
  *  - paketteki motor sha12 / kabuk sürümü damgadan farklı → `kanonik-sapma`
  *  - sha12 aynı ama YEREL tam imza (eşlik 2b111 dahil) damgadan farklı → `kanonik-sapma`
+ *  - sha12 aynı ama YEREL imza OKUNAMIYOR (`yerel.motorImza` null) → `kanonik-bilinmiyor`: eşlik katmanı
+ *    doğrulanamaz, "guncel" denmez. `sapmaHesapla` (iş alma kapısı) aynı girdide sapma der ve işi durdurur
+ *    (fail-closed); etiket ise ölçülmüş fark iddia etmez, doğrulanamadığını söyler. İkisi de "temiz" demez.
  *  - damga var ama pakette sha12/sürüm yok ya da damgada o bileşen yok (`damgaBeklenir`) → `kanonik-bilinmiyor`
  *  - damga YOK ve `damgaBeklenir` (ProBook) → `kanonik-bilinmiyor` (yerel kanoniğe bakıp "guncel" demek 21.10'un kendisi)
  * Girdiyi MUTASYONA UĞRATMAZ. Damga yok ve beklenmiyorsa girdiyi aynen döner.
@@ -156,8 +159,9 @@ function ozeteUygula(ozet, damga, { damgaBeklenir = false, yerel = null } = {}) 
       o.motorDurum = BILINMIYOR_DURUMU;
     } else if (o.motorSha12 !== damga.motorSha12) {
       o.motorDurum = SAPMA_DURUMU;
-    } else if (yerel && yerel.motorImza && damga.motorImza && yerel.motorImza !== damga.motorImza) {
-      o.motorDurum = SAPMA_DURUMU;
+    } else if (yerel && damga.motorImza) {
+      if (!yerel.motorImza) o.motorDurum = BILINMIYOR_DURUMU;
+      else if (yerel.motorImza !== damga.motorImza) o.motorDurum = SAPMA_DURUMU;
     }
   }
   if (o.kabukDurum === 'guncel') {

@@ -233,7 +233,8 @@ test('ORTA-6: eşlik (2b111) imzası da kıyaslanır — sha12 aynı ama yerel i
   assert.equal(K.ozeteUygula(ozet, damga, { yerel: { motorImza: '937f3eb196e2+bbbbbbbbbbbb', kabukSurum: '1.13.14' } }).motorDurum,
     'kanonik-sapma', 'eşlik katmanı farklı');
   assert.equal(K.ozeteUygula(ozet, damga, { yerel: { motorImza: '937f3eb196e2+aaaaaaaaaaaa', kabukSurum: '1.13.14' } }).motorDurum, 'guncel');
-  assert.equal(K.ozeteUygula(ozet, damga, { yerel: { motorImza: null, kabukSurum: null } }).motorDurum, 'guncel', 'yerel okunamazsa kıyas yok');
+  assert.equal(K.ozeteUygula(ozet, damga, { yerel: { motorImza: null, kabukSurum: null } }).motorDurum, 'kanonik-bilinmiyor',
+    'yerel imza okunamıyorsa eşlik katmanı DOĞRULANAMAZ → guncel DEĞİL (ikinci tur bulgu 6)');
   assert.equal(K.ozeteUygula(ozet, damga).motorDurum, 'guncel', 'yerel verilmediyse eski davranış');
 });
 
@@ -271,4 +272,26 @@ test('DÜŞÜK-11: damga yokken (Mac/Windows) yerel kanonik HİÇ hesaplanmaz (1
   t += 20000;
   assert.equal(oku().motor, true);
   assert.equal(hesap, 1, 'damga varken hesaplanır');
+});
+
+test('ikinci tur bulgu 6: yerel motor imzası okunamıyorsa (null) guncel YAZILMAZ; sapmaHesapla ile aynı girdide ikisi de "guncel dışı"', () => {
+  // Karar (gerekçe): iki sinyal aynı girdide "temiz" demez. Kapı (sapmaHesapla) fail-closed → sapma, iş alma durur.
+  // Etiket (ozeteUygula) ölçülmüş fark iddia etmez, doğrulanamadığını söyler → kanonik-bilinmiyor.
+  const damga = { motorSha12: '937f3eb196e2', motorImza: '937f3eb196e2+aaaaaaaaaaaa', kabukSurum: '1.13.14' };
+  const ozet = { motorSha12: '937f3eb196e2', motorDurum: 'guncel', kabukSurum: '1.13.14', kabukDurum: 'guncel' };
+  const yerel = { motorImza: null, kabukSurum: '1.13.14' };
+  const kapi = K.sapmaHesapla(damga, yerel);
+  assert.ok(kapi && kapi.motor === true, 'kapı: yerel doğrulanamadı = sapma (iş alma durur)');
+  const c = K.ozeteUygula(ozet, damga, { yerel });
+  assert.equal(c.motorDurum, 'kanonik-bilinmiyor');
+  assert.notEqual(c.motorDurum, 'guncel');
+  assert.equal(c.kabukDurum, 'guncel', 'kabuk bileşeni etkilenmez');
+  assert.equal(ozet.motorDurum, 'guncel', 'girdi mutasyona uğramaz');
+  // sağlam yerel + eşleşen imza → hâlâ guncel (yanlış alarm yok)
+  assert.equal(K.ozeteUygula(ozet, damga, { yerel: { motorImza: damga.motorImza, kabukSurum: '1.13.14' } }).motorDurum, 'guncel');
+  // eşliksiz motor (imza = sha12) + sağlam yerel → guncel
+  const e = { motorSha12: '937f3eb196e2', motorImza: '937f3eb196e2', kabukSurum: '1.13.14' };
+  assert.equal(K.ozeteUygula(ozet, e, { yerel: { motorImza: '937f3eb196e2', kabukSurum: '1.13.14' } }).motorDurum, 'guncel');
+  // yerel hiç verilmediyse (çağıran ölçmedi) eski davranış: kıyas yok
+  assert.equal(K.ozeteUygula(ozet, damga).motorDurum, 'guncel');
 });

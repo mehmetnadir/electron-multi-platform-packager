@@ -23,6 +23,17 @@ const SRC = fs.readFileSync(path.join(__dirname, 'runner.js'), 'utf8');
 const damgaYolu = () => process.env.EMPP_MERKEZ_KANONIK_DAMGA;
 const damgaYaz = (o) => fs.writeFileSync(damgaYolu(), JSON.stringify(o));
 const damgaSil = () => fs.rmSync(damgaYolu(), { force: true });
+const crypto = require('node:crypto');
+// Sağlam YEREL motor kanoniği (ProBook'ta olan): sha12'si içeriğinin özeti. Döner: sha12. env dönüşü için geri al().
+function yerelKanonikKur(icerik) {
+  const dizin = fs.mkdtempSync(path.join(os.tmpdir(), 'runner-yerel-kanonik-'));
+  fs.writeFileSync(path.join(dizin, '43e23fce2b7009474555a77.js'), icerik);
+  const sha = crypto.createHash('sha256').update(icerik).digest('hex').slice(0, 12);
+  fs.writeFileSync(path.join(dizin, 'kanonik.json'), JSON.stringify({ sha12: sha, surum: '2026.10.21.4' }));
+  const eski = process.env.EMPP_MOTOR_KANONIK;
+  process.env.EMPP_MOTOR_KANONIK = path.join(dizin, 'kanonik.json');
+  return { sha, geriAl() { if (eski === undefined) delete process.env.EMPP_MOTOR_KANONIK; else process.env.EMPP_MOTOR_KANONIK = eski; } };
+}
 const ESKI = { motorSha12: '769fcd46469b', motorDurum: 'guncel', kabukSurum: '1.13.14', kabukDurum: 'guncel' };
 
 async function resultGovdesi(kanonikSurum) {
@@ -81,12 +92,24 @@ test('/result: merkez damgası farklı motor → motorDurum=kanonik-sapma, gerç
   } finally { damgaSil(); }
 });
 
-test('/result: paket motoru merkezle aynı → guncel; kabuk sürümü farklı → kabukDurum=kanonik-sapma', async () => {
-  damgaYaz({ motorSha12: '769fcd46469b', motorImza: '769fcd46469b', kabukSurum: '1.13.15' });
+test('/result: paket motoru merkezle aynı (+ sağlam yerel kanonik) → guncel; kabuk sürümü farklı → kabukDurum=kanonik-sapma', async () => {
+  const yerel = yerelKanonikKur('MOTOR-AYNI');
+  damgaYaz({ motorSha12: yerel.sha, motorImza: yerel.sha, kabukSurum: '1.13.15' });
   try {
-    const { govde } = await resultGovdesi(ESKI);
+    const { govde } = await resultGovdesi({ ...ESKI, motorSha12: yerel.sha });
     assert.equal(govde.motorDurum, 'guncel');
     assert.equal(govde.kabukDurum, 'kanonik-sapma');
+  } finally { damgaSil(); yerel.geriAl(); }
+});
+
+test('ikinci tur bulgu 6 /result: damga var + sha12 aynı AMA yerel motor kanoniği okunamıyor → guncel DEĞİL, kanonik-bilinmiyor', async () => {
+  // test ortamında EMPP_MOTOR_KANONIK var olmayan dosyaya yalıtılı → yerelDurum().motorImza === null
+  damgaYaz({ motorSha12: '769fcd46469b', motorImza: '769fcd46469b', kabukSurum: '1.13.14' });
+  try {
+    const { govde } = await resultGovdesi(ESKI);
+    assert.equal(govde.motorDurum, 'kanonik-bilinmiyor');
+    assert.equal(govde.motorSha12, '769fcd46469b', 'gerçek sha12 korunur');
+    assert.equal(govde.kabukDurum, 'guncel');
   } finally { damgaSil(); }
 });
 
