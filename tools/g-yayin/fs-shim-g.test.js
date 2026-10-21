@@ -348,6 +348,61 @@ test('--kopru-kapali: imzalı manifestte kopru:false; istemci kabul eder; köpr�
   }
 });
 
+// 2. inceleme Y1 (21.10): kapatma bayrağı yalnız o yayının manifestindeydi; bayraksız otomatik yayın
+// v(N+1), v(N)'i görmeyen tahtada hatalı köprüyü yeniden açardı. Bayrak önceki imzalı manifestten devralınır.
+test('Y1: kapatma bayrağı BİRİKİMLİ — bayraksız sonraki yayın devralır; --kopru-acik kaldırır [GERİLEME]', async () => {
+  assert.equal(y.argsAyristir(['--kopru-acik']).kopruAcik, true);
+  assert.equal(y.argsAyristir([]).kopruAcik, false);
+  const o = ortam();
+  const m = () => JSON.parse(oku(o, 'manifest.json'));
+  const imzaliMi = () => anahtar.dogrula(oku(o, 'manifest.json'), oku(o, 'manifest.json.sig').toString('utf8'), o.acik);
+  const r1 = await uret(o, { kopruKapali: true });
+  assert.equal(r1.kopruKapali, true);
+  assert.equal(r1.kopruDevralindi, false);
+  const r2 = await uret(o, { ilk: false, oncekiSurum: null, motorlar: { book1: o.yaz(`motor-v2/${M}`, 'motor-v2') } });
+  assert.equal(m().surum, r2.surum);
+  assert.equal(m().kopru, false, 'bayraksız sonraki yayın kapatmayı korur');
+  assert.equal(JSON.parse(oku(o, 'android', 'manifest.json')).kopru, false);
+  assert.ok(imzaliMi());
+  assert.equal(r2.kopruKapali, true);
+  assert.equal(r2.kopruDevralindi, true);
+  const r3 = await uret(o, { ilk: false, oncekiSurum: null, kopruAcik: true, motorlar: { book1: o.yaz(`motor-v3/${M}`, 'motor-v3') } });
+  assert.ok(!('kopru' in m()), '--kopru-acik bayrağı kaldırır');
+  assert.ok(imzaliMi());
+  assert.equal(r3.kopruKapali, false);
+  const r4 = await uret(o, { ilk: false, oncekiSurum: null, motorlar: { book1: o.yaz(`motor-v4/${M}`, 'motor-v4') } });
+  assert.ok(!('kopru' in m()), 'açıldıktan sonra devralınacak bayrak yok');
+  assert.equal(r4.kopruKapali, false);
+  await assert.rejects(uret(o, { ilk: false, oncekiSurum: null, kopruAcik: true, kopruKapali: true,
+    motorlar: { book1: o.yaz(`motor-v5/${M}`, 'motor-v5') } }), /birlikte verilemez/);
+});
+
+test('Y1: otomatik yayının üretim komutu da bayrağı devralır (komutlariKur → yayinla)', async () => {
+  const o = ortam();
+  await uret(o, { kopruKapali: true });
+  const oto = require('./otomatik-yayin');
+  const komut = oto.komutlariKur({ setKimligi: SET, taban: TABAN, cikti: o.cikti, panel: 81, paketSurum: '2.81.1',
+    ilk: false, dizinler: ['book1'], motorYolu: o.yaz(`motor-oto/${M}`, 'motor-oto'), tahminiSurum: '2.81.3' })
+    .find((k) => k.ad === 'uret');
+  assert.ok(!komut.arg.includes('--kopru-acik') && !komut.arg.includes('--kopru-kapali'), 'otomatik yayın bayrak vermez');
+  const a = y.argsAyristir(komut.arg);
+  // Canlı yerine yerel imzalı durum + test anahtarı (ağ ve Anahtar Zinciri yok).
+  Object.assign(a, { anahtarZinciri: false, anahtarDosya: o.anahtarYolu,
+    oncekiManifest: path.join(o.cikti, 'set', SET, 'manifest.json') });
+  const r = await y.yayinla(a, { gunluk: () => {}, gitKok: depo().d });
+  assert.equal(r.kopruDevralindi, true);
+  assert.equal(JSON.parse(oku(o, 'manifest.json')).kopru, false);
+});
+
+test('kopruKarari: saf karar tablosu', () => {
+  assert.equal(y.kopruKarari({}, null), false);
+  assert.equal(y.kopruKarari({}, { kopru: false }), true);
+  assert.equal(y.kopruKarari({}, { kopru: true }), false);
+  assert.equal(y.kopruKarari({ kopruKapali: true }, null), true);
+  assert.equal(y.kopruKarari({ kopruAcik: true }, { kopru: false }), false);
+  assert.throws(() => y.kopruKarari({ kopruAcik: true, kopruKapali: true }, null), /birlikte verilemez/);
+});
+
 test('argsAyristir: --fs-shim <yol>; değersiz RED', () => {
   assert.equal(y.argsAyristir(['--fs-shim', '/a/empp-fs-shim.js']).fsShim, '/a/empp-fs-shim.js');
   assert.equal(y.argsAyristir([]).fsShim, null);

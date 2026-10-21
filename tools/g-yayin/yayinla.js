@@ -10,8 +10,9 @@
  * `bookN/43e23fce2b7009474555a77.js` motoru (+ `bookN/2b111….js` katman motoru, `--katman-motor`,
  * 21.10; Android ucuna YAZILMAZ) ve kök `empp-fs-shim.js` (`--fs-shim`, 21.10: eski istemcide yeniden
  * başlat + aynı sayfa köprüsü; YALNIZ Electron ucu, paketleyicinin shim'inin git HEAD hâliyle
- * bayt-aynı ve `node --check` geçmeli — `fsShimDenetle`; `--kopru-kapali` köprüyü bu sürüm için
- * uzaktan kapatır: imzalı manifestte `kopru: false`). Set bileşimi MENÜYÜ de kapsar: `--ekle`/`--cikar`
+ * bayt-aynı ve `node --check` geçmeli — `fsShimDenetle`; `--kopru-kapali` köprüyü uzaktan kapatır:
+ * imzalı manifestte `kopru: false`, BİRİKİMLİ — sonraki yayınlar (otomatik dahil) önceki manifestten
+ * devralır; yalnız `--kopru-acik` kaldırır). Set bileşimi MENÜYÜ de kapsar: `--ekle`/`--cikar`
  * kurulu paketin menü dosyalarını tutarlı günceller (`menu.js`; taban `--menu-taban` ya da önceki
  * G durumu); menü biçimi tanınmazsa yayın RED. `--menu-kaynak <build.zip|dizin>` kitap kümesi
  * değişmeden menü içeriği (kapak data: URI) değişimini build baytlarıyla yayınlar
@@ -181,6 +182,7 @@ function argsAyristir(argv) {
     index: null,
     fsShim: null,
     kopruKapali: false,
+    kopruAcik: false,
     motorlar: {},
     katmanMotorlar: {},
     ekle: {},
@@ -219,6 +221,7 @@ function argsAyristir(argv) {
     else if (b === '--index') a.index = deger();
     else if (b === '--fs-shim') a.fsShim = deger();
     else if (b === '--kopru-kapali') a.kopruKapali = true;
+    else if (b === '--kopru-acik') a.kopruAcik = true;
     else if (b === '--motor') {
       const [k, v] = ciftAyir(deger(), b);
       a.motorlar[k] = v;
@@ -711,6 +714,16 @@ function androidManifesti(manifest, govde, imza, an) {
  * @param {object} a  `argsAyristir` çıktısı (programatik çağrıda doğrudan nesne)
  * @param {{saat?:Function, calistir?:Function, gunluk?:Function}} [ops]
  */
+/**
+ * Köprü kapatma bayrağı (Y1, birikimli): `--kopru-acik` kaldırır; `--kopru-kapali` koyar; ikisi de
+ * yoksa önceki imzalı manifestin `kopru:false`'ı devralınır. İkisi birlikte RED. SAF.
+ */
+function kopruKarari(a, onceki) {
+  if (a.kopruAcik && a.kopruKapali) throw new Error('--kopru-acik ile --kopru-kapali birlikte verilemez');
+  if (a.kopruAcik) return false;
+  return Boolean(a.kopruKapali || (onceki && onceki.kopru === false));
+}
+
 async function yayinla(a, ops = {}) {
   const gunluk = typeof ops.gunluk === 'function' ? ops.gunluk : (m) => console.warn(m);
   const setKimligi = kimlikDenetle(a.setKimligi);
@@ -724,6 +737,7 @@ async function yayinla(a, ops = {}) {
   if (a.oncekiSurum && !gSurum.gecerliMi(a.oncekiSurum)) {
     throw new Error(`--onceki-surum G3 biçiminde değil: ${a.oncekiSurum}`);
   }
+  if (a.kopruAcik && a.kopruKapali) throw new Error('--kopru-acik ile --kopru-kapali birlikte verilemez');
   if (!a.surum && a.panel == null)
     throw new Error('--panel <kod> ya da --surum 2.<panel>.<sayaç> gerekli');
   if (a.surum && a.panel != null && gSurum.panelKoduCoz(a.panel) !== gSurum.coz(a.surum).panel) {
@@ -930,9 +944,11 @@ async function yayinla(a, ops = {}) {
     kabuk: yeni.kabuk,
     kitaplar: yeni.kitaplar,
   };
-  // Uzaktan kapatma (21.10): eski istemci köprüsü (kök empp-fs-shim.js) bu sürüm için çalışmaz.
-  // İmzalıdır; yalnız bu yayında geçerli (birikimli değil) — gereken her yayında yeniden verilir.
-  if (a.kopruKapali) manifest.kopru = false;
+  // Uzaktan kapatma (21.10; 2. inceleme Y1): eski istemci köprüsü (kök empp-fs-shim.js) çalışmaz.
+  // İmzalı ve BİRİKİMLİ: önceki imzalı manifestte `kopru:false` varsa devralınır (istemci yalnız son
+  // manifesti indirir; bayraksız otomatik yayın kapatmayı geri açmasın). Yalnız `--kopru-acik` kaldırır.
+  const kopruKapali = kopruKarari(a, onceki);
+  if (kopruKapali) manifest.kopru = false;
   const govde = Buffer.from(JSON.stringify(manifest), 'utf8');
   const imza = anahtar.imzala(govde, an.ozel, an.acik);
   const surumJson = Buffer.from(JSON.stringify({ surum, uretim, setKimligi }), 'utf8');
@@ -1058,8 +1074,10 @@ async function yayinla(a, ops = {}) {
     fsShim: Object.fromEntries([...arsivler].map(([d, ar]) => [d, ar.fsShim])),
     /** Kök `empp-fs-shim.js` yayınlandıysa kaynağı: git commit + sha256 (21.10). */
     kokFsShim: fsShimKaynagi,
-    /** `--kopru-kapali`: manifestte `kopru: false` (eski istemci köprüsü bu sürümde çalışmaz). */
-    kopruKapali: !!a.kopruKapali,
+    /** Manifestte `kopru: false` mı (`--kopru-kapali` ya da önceki manifestten devralındı). */
+    kopruKapali,
+    /** Bayrak bu yayında verilmeden önceki manifestten mi geldi. */
+    kopruDevralindi: kopruKapali && !a.kopruKapali,
     /** `--ekle`/`--cikar`'ın menüye yansıması: biçim, kitap sonuçları, değişenler, tabanlar. */
     menu: menuRaporu,
     /** Android ekleme kapısı: {donuk, yeniEkleme, devralinanEkleme, kabul, uyari, dosya}. */
@@ -1460,6 +1478,7 @@ module.exports = {
   androidDurumu,
   androidManifesti,
   fsShimDenetle,
+  kopruKarari,
   paketShimTabani,
   PAKET_FS_SHIM,
   PAKET_FS_SHIM_GIT,
