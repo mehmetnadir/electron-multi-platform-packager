@@ -10,6 +10,9 @@
  *
  * Karar (satır başına, saf): motor_sha12 = merkez → `guncel` · farklı → `eski` · NULL/biçimsiz →
  * dokunulmaz (bilinmiyor; önceki değer başka pakete atfedilmez). Yalnız DEĞİŞEN satır yazılır.
+ * Bekçi YALNIZ kendi iki durumunu (`guncel`, `eski`) işler: `karisik`, `hata`, `bilinmiyor`,
+ * `motor-yok`, NULL üreticinin kararıdır, dokunulmaz (inceleme E1: bunlar yeşile dönüp
+ * otomatik yayını açıyordu).
  * Merkez kanonik doğrulanamazsa (json + motor + eşlik sha12) HİÇBİR şey yazılmaz, çıkış 2.
  *
  * Kullanım: node tools/motor-bekcisi/motor-bekcisi.js [--uygula] [--json]
@@ -22,6 +25,8 @@ const { execFileSync } = require('child_process');
 const M = require('../../src/packaging/motor-surumu');
 
 const SHA12 = /^[0-9a-f]{12}$/;
+/** Bekçinin yazabildiği / üzerine yazabildiği durumlar (E1). Ötekiler üreticinindir. */
+const KENDI = new Set(['guncel', 'eski']);
 const OKU_SQL = 'SELECT id, book_id, platform, motor_sha12, motor_durum FROM pipeline_platform_summaries '
   + 'WHERE deleted_at IS NULL AND motor_sha12 IS NOT NULL';
 
@@ -54,6 +59,7 @@ function kararVer(satirlar, merkezSha12) {
     const id = Number(s && s.id);
     const sha = s && typeof s.motor_sha12 === 'string' ? s.motor_sha12.trim() : '';
     if (!Number.isSafeInteger(id) || id <= 0 || !SHA12.test(sha)) { o.bilinmiyor++; continue; }
+    if (!KENDI.has(s.motor_durum)) { o.bilinmiyor++; continue; }
     const durum = sha === merkezSha12 ? 'guncel' : 'eski';
     o[durum]++;
     if (durum === 'eski') {
@@ -65,7 +71,8 @@ function kararVer(satirlar, merkezSha12) {
   return { guncelle, ozet };
 }
 
-/** UPDATE cümleleri — kimlik + sha12 korumalı (arada yeniden üretilen satır ezilmez). */
+/** UPDATE cümleleri — kimlik + sha12 + durum korumalı (arada yeniden üretilen ya da üreticinin
+ * başka duruma çektiği satır ezilmez). */
 function guncellemeSql(guncelle) {
   const out = [];
   for (const durum of ['eski', 'guncel']) {
@@ -77,7 +84,7 @@ function guncellemeSql(guncelle) {
     }
     for (const [sha, idler] of grup) {
       out.push(`UPDATE pipeline_platform_summaries SET motor_durum = '${durum}' `
-        + `WHERE id IN (${idler.join(',')}) AND motor_sha12 = '${sha}'`);
+        + `WHERE id IN (${idler.join(',')}) AND motor_sha12 = '${sha}' AND motor_durum IN ('guncel', 'eski')`);
     }
   }
   return out;

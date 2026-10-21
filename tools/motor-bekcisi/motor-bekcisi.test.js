@@ -56,14 +56,26 @@ test('kararVer: NULL / biçimsiz sha / biçimsiz kimlik → dokunulmaz (bilinmiy
   assert.throws(() => B.kararVer([], 'kisa'), /merkez sha12 geçersiz/);
 });
 
+test('E1: üreticinin durumları (karisik/hata/bilinmiyor/motor-yok/NULL) işlenmez — merkezle aynı sha da yeşile dönmez [GERİLEME]', () => {
+  const durumlar = ['karisik', 'hata', 'bilinmiyor', 'motor-yok', null];
+  for (const sha of [MERKEZ, ESKI]) {
+    const r = B.kararVer(durumlar.map((d, i) => ({ id: String(20 + i), book_id: String(i), platform: 'windows',
+      motor_sha12: sha, motor_durum: d })), MERKEZ);
+    assert.deepEqual(r.guncelle, [], `sha ${sha}`);
+    assert.equal(r.ozet.windows.bilinmiyor, 5);
+    assert.equal(r.ozet.windows.guncel + r.ozet.windows.eski, 0);
+    assert.deepEqual(B.guncellemeSql(r.guncelle), []);
+  }
+});
+
 test('guncellemeSql: sha12 korumalı, sha başına tek cümle; biçimsiz girdi SQL\'e girmez', () => {
   const c = B.guncellemeSql([
     { id: 1, durum: 'eski', sha12: ESKI }, { id: 2, durum: 'eski', sha12: ESKI },
     { id: 3, durum: 'guncel', sha12: MERKEZ }, { id: 4, durum: 'eski', sha12: "x' OR 1=1 --" },
   ]);
   assert.deepEqual(c, [
-    `UPDATE pipeline_platform_summaries SET motor_durum = 'eski' WHERE id IN (1,2) AND motor_sha12 = '${ESKI}'`,
-    `UPDATE pipeline_platform_summaries SET motor_durum = 'guncel' WHERE id IN (3) AND motor_sha12 = '${MERKEZ}'`,
+    `UPDATE pipeline_platform_summaries SET motor_durum = 'eski' WHERE id IN (1,2) AND motor_sha12 = '${ESKI}' AND motor_durum IN ('guncel', 'eski')`,
+    `UPDATE pipeline_platform_summaries SET motor_durum = 'guncel' WHERE id IN (3) AND motor_sha12 = '${MERKEZ}' AND motor_durum IN ('guncel', 'eski')`,
   ]);
 });
 
@@ -84,7 +96,7 @@ test('calistir: kuru → UPDATE yok, çıkış 1; --uygula → yalnız değişen
   assert.deepEqual(yazilan, []);
   const u = B.calistir(['--uygula'], { env, sql });
   assert.equal(u.cikis, 1);
-  assert.deepEqual(yazilan, [`UPDATE pipeline_platform_summaries SET motor_durum = 'eski' WHERE id IN (10) AND motor_sha12 = '${ESKI}'`]);
+  assert.deepEqual(yazilan, [`UPDATE pipeline_platform_summaries SET motor_durum = 'eski' WHERE id IN (10) AND motor_sha12 = '${ESKI}' AND motor_durum IN ('guncel', 'eski')`]);
 });
 
 test('calistir: merkez kanonik doğrulanamazsa (motor sha tutmuyor) DB\'ye HİÇ gidilmez, çıkış 2', () => {
