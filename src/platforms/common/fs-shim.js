@@ -616,17 +616,46 @@
    * yok, rozet elle kalır); İNDİR sürerken bekler.
    * SAYFA: yeniden başlatmadan önce açık sayfa (kitap + defaultPageNo) localStorage'a yazılır; yeni
    * sürecin kök sayfası kaydı BİR KEZ okur, siler ve o sayfaya gider.
-   * DÖNGÜ: sürüm başına EN ÇOK BİR yeniden başlatma (localStorage `empp-g-yb:<kök>` = hedef sürüm).
-   * Kapatma: EMPP_G_CANLI_YENILEME=0. Windows (yerinde kip) kapsam dışı.
+   * DÖNGÜ (21.10 inceleme): sürüm başına EN ÇOK BİR yeniden başlatma (`empp-g-yb` = hedef sürüm) VE
+   * sürümden bağımsız iki yeniden başlatma arası en az 10 dk (`empp-g-yb-zaman`). Anahtarlar SABİT:
+   * kök yolu girmez (AppImage doğrudan koşuda kök her açılışta değişir: /tmp/.mount_XXXX).
+   * localStorage okunamaz / yazılamazsa yeniden başlatma YOK.
+   * BAŞLATMA: ikili var ve çalıştırılabilir değilse, ya da süreç başlatılamazsa pencere KAPANMAZ.
+   * Yeni süreç eski ana süreç çıkınca başlar (`kill -0`, en çok 15 sn; çıkmazsa başlamaz).
+   * ETKİLEŞİM: son etkileşim ve "Sonra" sayfa değişince sıfırlanmaz (localStorage); oynayan
+   * video/ses meşgul sayılır.
+   * UZAKTAN KAPATMA: imzalı manifestte `kopru: false` → o sürüm için köprü çalışmaz.
+   * GÜNLÜK: her karar `<örtü>/empp-guncelleme.log`'a (ana süreçle aynı dosya) tek satır.
+   * Kapatma: EMPP_G_CANLI_YENILEME=0. YALNIZ Linux (Pardus): Windows (yerinde kip) ve macOS
+   * kapsam dışı — mac renderer'ında `process.execPath` ana ikili değil, "Electron Helper
+   * (Renderer)" (inceleme ölçümü: exec çıkış 133, uygulama açılmaz).
    * ====================================================================== */
   var GK_SURE_MS = 600000;      // açılıştan sonra en çok 10 dk bakılır (G açılışta bir kez koşar)
   var GK_ARA_MS = 5000;         // etkin.json yoklama aralığı
   var GK_ETKILESIM_MS = 20000;
   var GK_GERI_SAYIM_SN = 10;
   var GK_DONUS_MS = 120000;     // dönüş kaydı bu süreden eskiyse yok sayılır
-  var GK_BEKLE_SN = 2;          // yeni süreç eski süreç kapandıktan sonra başlasın
+  var GK_HIZ_MS = 600000;       // iki yeniden başlatma arası en az 10 dk (sürümden bağımsız)
+  var GK_BEKLE_TAVAN_SN = 15;   // eski ana süreç en çok bu kadar beklenir; çıkmazsa başlatma yok
   var GK_DONUS = 'empp-g-donus';
-  var GK_YB = 'empp-g-yb:';
+  var GK_YB = 'empp-g-yb';                // son yeniden başlatılan sürüm
+  var GK_YB_ZAMAN = 'empp-g-yb-zaman';    // son yeniden başlatma anı (ms)
+  var GK_ETKILESIM = 'empp-g-etkilesim';  // son kullanıcı etkileşimi (ms), sayfalar arası
+  var GK_SONRA = 'empp-g-sonra';          // "Sonra" denen sürüm
+  var GK_GUNLUK = 'empp-guncelleme.log';  // ana süreç ORTU_GUNLUK ile aynı ad
+  /**
+   * Yeni süreci başlatan kabuk betiği. $0 = ikili, $1 = eski ana pid, $2 = günlük dosyası,
+   * kalan = argv. Eski süreç (zombi değilse) yaşadıkça 1 sn bekler, en çok GK_BEKLE_TAVAN_SN;
+   * hâlâ yaşıyorsa günlüğe yazar ve başlatmaz (tek örnek kilidi / LevelDB yarışı yok). Ana pid
+   * bilinmiyorsa (0) 2 sn bekler.
+   */
+  var GK_BETIK = 'canli() { [ "$1" -gt 1 ] 2>/dev/null || return 1; kill -0 "$1" 2>/dev/null || return 1; '
+    + 's=""; read -r s < "/proc/$1/stat" 2>/dev/null; case "$s" in *") Z "*) return 1;; esac; return 0; }; '
+    + 'p="$1"; g="$2"; shift 2; n=0; [ "$p" -gt 1 ] 2>/dev/null || sleep 2; '
+    + 'while [ "$n" -lt ' + GK_BEKLE_TAVAN_SN + ' ] && canli "$p"; do sleep 1; n=$((n+1)); done; '
+    + 'if canli "$p"; then [ -n "$g" ] && echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) [empp-g-kopru] eski süreç $p '
+    + GK_BEKLE_TAVAN_SN + ' sn içinde çıkmadı — yeni süreç başlatılmadı" >> "$g" 2>/dev/null; exit 3; fi; '
+    + 'exec "$0" "$@"';
 
   /** KARAR — SAF (ana süreçteki canliKarar ile aynı sıra). */
   function gkKarar(g) {
@@ -665,6 +694,13 @@
         r.etkinlik = true; break;
       }
     } catch (e) {}
+    // Oynayan video / ses meşguldür (21.10 inceleme: öğretmen video oynatırken 20 sn dokunmaz).
+    try {
+      var md = D.querySelectorAll('video, audio');
+      for (var j = 0; j < md.length; j++) {
+        if (md[j] && md[j].paused === false && !md[j].ended) { r.etkinlik = true; break; }
+      }
+    } catch (e) {}
     return r;
   }
 
@@ -685,9 +721,9 @@
    * Chromium süreç adını değiştirir (setproctitle): /proc/<pid>/cmdline argv'yi NUL ile değil,
    * TEK dizgede boşlukla birleşik verir ("<exe> --a --b"; ProBook ölçümü 21.10) → dizge exe ile
    * başlıyorsa geri kalan "--" önündeki boşluklardan bölünür (değer içindeki boşluk korunur).
-   * Bulunamazsa []. SAF (fs enjekte).
+   * Bulunamazsa {pid: 0, argv: []}. SAF (fs enjekte). `pid` = ana süreç (yeni süreç onun çıkışını bekler).
    */
-  function gkAnaArgv(fsS, pid, execPath) {
+  function gkAnaSurec(fsS, pid, execPath) {
     try {
       var p = pid;
       for (var i = 0; i < 6 && p > 1; i++) {
@@ -698,11 +734,31 @@
           cmd = [execPath].concat(cmd[0].slice(execPath.length + 1).split(/ (?=--)/).filter(function (x) { return x !== ''; }));
         }
         var exe = ''; try { exe = String(fsS.readlinkSync('/proc/' + ppid + '/exe')); } catch (e) { exe = ''; }
-        if (cmd.length && (cmd[0] === execPath || exe === execPath) && !cmd.some(function (a) { return a.indexOf('--type=') === 0; })) return cmd.slice(1);
+        if (cmd.length && (cmd[0] === execPath || exe === execPath) && !cmd.some(function (a) { return a.indexOf('--type=') === 0; })) return { pid: ppid, argv: cmd.slice(1) };
         p = ppid;
       }
     } catch (e) {}
-    return [];
+    return { pid: 0, argv: [] };
+  }
+
+  /** Ana sürecin argv'si (gkAnaSurec'in argv alanı). SAF. */
+  function gkAnaArgv(fsS, pid, execPath) { return gkAnaSurec(fsS, pid, execPath).argv; }
+
+  /**
+   * Uzaktan kapatma: etkin durumun İMZALI manifestinde `kopru: false` var mı? Manifest, imzası
+   * doğrulanmış etkin durumun (`d`) nesne deposundan okunur; adı sha256'sıdır (yeniden denetlenir).
+   * Okunamazsa false (durum zaten imza kapısından geçti). SAF (fs enjekte).
+   */
+  function gkKopruKapali(fsS, pathMod, ortuKoku, d, g) {
+    try {
+      var etkin = JSON.parse(String(fsS.readFileSync(pathMod.join(ortuKoku, (g && g.ORTU_ETKIN) || 'etkin.json'), 'utf8')));
+      var ad = String((etkin && etkin.manifest) || '');
+      if (!/^[0-9a-f]{64}\.json$/.test(ad) || !d || !d.nesneKoku) return false;
+      var ham = fsS.readFileSync(pathMod.join(d.nesneKoku, ad));
+      if (g && typeof g.sha256 === 'function' && g.sha256(ham) !== ad.slice(0, 64)) return false;
+      var m = JSON.parse(String(ham));
+      return !!m && m.kopru === false;
+    } catch (e) { return false; }
   }
 
   /**
@@ -720,7 +776,11 @@
     return exe;
   }
 
-  /** Dönüş kaydını BİR KEZ okur ve siler; kök sayfadaysa kayıttaki sayfaya gider. Gidilen adres ya da null. */
+  /**
+   * Dönüş kaydını BİR KEZ okur ve siler; kök sayfadaysa kayıttaki sayfaya gider. Gidilen adres ya da
+   * null. Kayıttaki adres KÖK-GÖRELİ; kök yolu karşılaştırılmaz (AppImage doğrudan koşuda kök her
+   * açılışta değişir).
+   */
   function gkDonus(win, ls, kok, pathMod, urlMod, simdi, subBook) {
     var ham = null;
     try { ham = ls.getItem(GK_DONUS); } catch (e) { return null; }
@@ -728,7 +788,7 @@
     try { ls.removeItem(GK_DONUS); } catch (e) {}
     var d = null;
     try { d = JSON.parse(ham); } catch (e) { return null; }
-    if (!d || d.kok !== kok || typeof d.adres !== 'string' || !d.adres) return null;
+    if (!d || typeof d.adres !== 'string' || !d.adres) return null;
     if (!(simdi - Number(d.zaman || 0) >= 0 && simdi - Number(d.zaman || 0) < GK_DONUS_MS)) return null;
     if (subBook) return null; // kitap sayfası zaten açık
     if (/^[a-z]+:|^\/|(^|\/)\.\.(\/|$)/i.test(d.adres)) return null;
@@ -794,17 +854,27 @@
   /**
    * Köprüyü kurar. `o`: {win, realRequire, realFs, pathMod, proc, kok, subBook} + test için
    * {simdi, zamanla, spawn, ls, urlMod}. Dönen nesne durum taşır (test). **İstisna fırlatmaz.**
+   * Her karar günlüğe yazılır (`kaydet`): başlat / atla + sebep.
    */
   function gKopruKur(o) {
-    var dur = { durum: 'yok', surum: '', karar: [], donus: null };
+    var dur = { durum: 'yok', surum: '', karar: [], donus: null, sebep: '', hata: '', gunluk: [] };
+    var gunlukYolu = '';
+    var simdi = (o && o.simdi) || function () { return Date.now(); };
+    var kaydet = function (satir) {
+      dur.gunluk.push(satir);
+      try { console.info('[empp-g-kopru] ' + satir); } catch (e) {}
+      if (!gunlukYolu) return;
+      try { o.realFs.appendFileSync(gunlukYolu, new Date(simdi()).toISOString() + ' [empp-g-kopru] ' + satir + '\n'); } catch (e) {}
+    };
     try {
       var win = o.win, proc = o.proc || {}, env = proc.env || {}, pathMod = o.pathMod, fsS = o.realFs;
       if (!win || win.top !== win) { dur.durum = 'cerceve'; return dur; }
-      if (!proc.versions || !proc.versions.electron || proc.platform === 'win32') { dur.durum = 'kapsam-disi'; return dur; }
-      if (String(env.EMPP_G_CANLI_YENILEME || '').trim() === '0') { dur.durum = 'kapali'; return dur; }
+      // YALNIZ Linux: mac renderer'ında execPath "Electron Helper (Renderer)" (yeniden başlatma
+      // uygulamayı kapatır, açmaz); Windows yerinde kip.
+      if (!proc.versions || !proc.versions.electron || proc.platform !== 'linux') { dur.durum = 'kapsam-disi'; return dur; }
+      if (String(env.EMPP_G_CANLI_YENILEME || '').trim() === '0') { dur.durum = 'kapali'; kaydet('kapalı (EMPP_G_CANLI_YENILEME=0)'); return dur; }
       var ls = o.ls || win.localStorage;
       var urlMod = o.urlMod || o.realRequire('url');
-      var simdi = o.simdi || function () { return Date.now(); };
       var zamanla = o.zamanla || function (f, ms) { return win.setTimeout(f, ms); };
       // 1) Dönüş: yeniden başlatılan sürecin kök sayfası kayıttaki sayfaya gider.
       dur.donus = gkDonus(win, ls, o.kok, pathMod, urlMod, simdi(), o.subBook);
@@ -814,24 +884,64 @@
       try {
         var modul = pathMod.join(o.kok, 'empp-set-guncelleyici.js');
         if (fsS.existsSync(modul)) g = o.realRequire(modul);
-      } catch (e) { g = null; }
+      } catch (e) { g = null; dur.hata = String((e && e.message) || e); }
       if (!g || typeof g.ortuDurumuYukle !== 'function') { dur.durum = 'g-yok'; return dur; }
       if (typeof g.canliYenilemeyiBaslat === 'function') { dur.durum = 'yeni-istemci'; return dur; }
-      // 3) Örtü kökü (ana süreçle AYNI karar) + ana sürecin sunduğu sürüm.
+      // 3) Örtü kökü (ana süreçle AYNI karar) + ana sürecin sunduğu sürüm. Yedek kök (userData)
+      //    YALNIZ ana süreç bir örtü sunmuyorsa ya da tam o kökten sunuyorsa aday: bayat yedek
+      //    durum (eski koşudan kalan etkin.json) yeniden başlatma döngüsü doğurmasın.
+      var etkinKok = String(env.EMPP_G_ORTU_KOKU_ETKIN || '');
       var adaylar = [];
-      if (env.EMPP_G_ORTU_KOKU_ETKIN) adaylar.push(env.EMPP_G_ORTU_KOKU_ETKIN);
+      var ekle = function (k) {
+        if (!k) return;
+        var r = pathMod.resolve(String(k));
+        if (adaylar.indexOf(r) < 0) adaylar.push(r);
+      };
+      ekle(etkinKok);
       try {
         var ud = env.EMPP_WORK_DIR ? pathMod.dirname(env.EMPP_WORK_DIR) : '';
         var k = g.kipBelirle({ kok: o.kok, platform: proc.platform, env: env, app: { getPath: function () { return ud; } } });
-        if (k && k.tur === 'ortu') { adaylar.push(k.ortuKoku); if (k.yedek) adaylar.push(k.yedek); }
-      } catch (e) {}
+        if (k && k.tur === 'ortu') {
+          ekle(k.ortuKoku);
+          if (k.yedek && (!etkinKok || pathMod.resolve(k.yedek) === pathMod.resolve(etkinKok))) ekle(k.yedek);
+        }
+      } catch (e) { dur.hata = String((e && e.message) || e); }
       if (!adaylar.length) { dur.durum = 'ortu-yok'; return dur; }
+      gunlukYolu = pathMod.join(adaylar[0], g.ORTU_GUNLUK || GK_GUNLUK);
       var sunulan = String(env.EMPP_G_ORTU_SURUM_ETKIN || '');
-      var ybAnahtar = GK_YB + o.kok;
-      var basla = simdi(), sonEtkilesim = 0, sonra = false, rozetVar = false;
+      var basla = simdi(), sonEtkilesim = 0, sonYazim = 0, sonra = false, rozetVar = false, rozetKutu = null;
+      // Etkileşim: bu sayfada + sayfalar arası (localStorage, 1 sn kısma) — sayfa değişince sıfırlanmaz.
+      var etkilesti = function () {
+        var t = simdi();
+        sonEtkilesim = t;
+        if (t - sonYazim >= 1000 || t < sonYazim) {
+          sonYazim = t;
+          try { ls.setItem(GK_ETKILESIM, String(t)); } catch (e) {}
+        }
+      };
       ['pointerdown', 'mousedown', 'touchstart', 'keydown', 'wheel'].forEach(function (ad) {
-        try { win.document.addEventListener(ad, function () { sonEtkilesim = simdi(); }, { capture: true, passive: true }); } catch (e) {}
+        try { win.document.addEventListener(ad, etkilesti, { capture: true, passive: true }); } catch (e) {}
       });
+      var sonEtkilesimOku = function () {
+        var s = 0;
+        try { s = Number(ls.getItem(GK_ETKILESIM) || 0) || 0; } catch (e) { s = 0; }
+        if (s > simdi()) s = simdi();
+        return Math.max(sonEtkilesim, s);
+      };
+      // "Sonra" bu sürüm için oturum boyunca geçerli (sayfa değişince unutulmaz).
+      var sonraMi = function () {
+        if (sonra) return true;
+        try { return ls.getItem(GK_SONRA) === dur.surum; } catch (e) { return true; }
+      };
+      // Hız sınırı: son yeniden başlatmadan bu yana 10 dk geçmediyse YOK (okunamazsa da yok).
+      var hizSiniri = function () {
+        var ham;
+        try { ham = ls.getItem(GK_YB_ZAMAN); } catch (e) { return true; }
+        var son = Number(ham || 0) || 0;
+        if (!son) return false;
+        var fark = simdi() - son;
+        return fark < GK_HIZ_MS && fark > -GK_HIZ_MS;
+      };
       var yeniDurum = function () {
         for (var i = 0; i < adaylar.length; i++) {
           var s = '';
@@ -840,54 +950,100 @@
         }
         return null;
       };
+      var rozetKaldir = function () {
+        try { if (rozetKutu && rozetKutu.parentNode) rozetKutu.parentNode.removeChild(rozetKutu); } catch (e) {}
+        rozetKutu = null;
+      };
+      /** true → yeni süreç başladı, pencere kapanacak; false → pencere AÇIK kalır (sebep günlükte). */
       var yenidenBaslat = function (neden) {
-        if (dur.durum === 'yeniden-basladi') return;
-        try { ls.setItem(ybAnahtar, dur.surum); } catch (e) { dur.durum = 'kayit-yazilamadi'; return; }
-        try { if (ls.getItem(ybAnahtar) !== dur.surum) { dur.durum = 'kayit-yazilamadi'; return; } } catch (e) { return; }
+        if (dur.durum === 'yeniden-basladi') return true;
+        var atla = function (durum, ayrinti) {
+          dur.durum = durum;
+          if (ayrinti) dur.hata = ayrinti;
+          kaydet(dur.surum + ': yeniden başlatma YOK — ' + durum + (ayrinti ? ' (' + ayrinti + ')' : '') + ', pencere açık kalır');
+          return false;
+        };
+        if (hizSiniri()) return atla('hiz-siniri', 'son yeniden başlatmadan bu yana 10 dk geçmedi');
+        // İkili var ve çalıştırılabilir mi? (silinmiş AppImage, "… (deleted)" execPath)
+        var ikili = gkIkili(proc, pathMod);
+        try {
+          fsS.accessSync(ikili, (fsS.constants && fsS.constants.X_OK) || 1);
+          if (!fsS.statSync(ikili).isFile()) throw new Error('dosya değil');
+        } catch (e) { return atla('ikili-yok', ikili + ': ' + String((e && e.message) || e)); }
+        // Döngü bekçisi + hız sınırı kaydı; geri okunamazsa yeniden başlatma yok.
+        var t = simdi();
+        try { ls.setItem(GK_YB, dur.surum); ls.setItem(GK_YB_ZAMAN, String(t)); } catch (e) { return atla('kayit-yazilamadi', String((e && e.message) || e)); }
+        try {
+          if (ls.getItem(GK_YB) !== dur.surum || ls.getItem(GK_YB_ZAMAN) !== String(t)) return atla('kayit-yazilamadi', 'geri okuma tutmadı');
+        } catch (e) { return atla('kayit-yazilamadi', String((e && e.message) || e)); }
         var y = gkYokla(win);
         var sayfaYolu = '';
         try { sayfaYolu = urlMod.fileURLToPath(String(win.location.href).split('#')[0].split('?')[0]); } catch (e) {}
         var adres = sayfaYolu ? gkDonusAdresi(sayfaYolu, win.location.search, o.kok, pathMod, y.sira) : null;
         if (adres && adres !== 'index.html') {
-          try { ls.setItem(GK_DONUS, JSON.stringify({ kok: o.kok, adres: adres, surum: dur.surum, zaman: simdi() })); } catch (e) {}
+          try { ls.setItem(GK_DONUS, JSON.stringify({ kok: o.kok, adres: adres, surum: dur.surum, zaman: t })); } catch (e) {}
         }
-        var ikili = gkIkili(proc, pathMod);
-        var argv = gkAnaArgv(fsS, proc.pid, proc.execPath);
+        var ana = gkAnaSurec(fsS, proc.pid, proc.execPath);
+        var argv = ana.argv;
         // /proc okunamazsa: .impark AppRun'ı ikiliyi HER ZAMAN `--no-sandbox` ile başlatır
         // (chrome-sandbox SUID değil); aynısı.
-        if (!argv.length && proc.platform === 'linux') argv = ['--no-sandbox'];
+        if (!argv.length) argv = ['--no-sandbox'];
+        var anaPid = ana.pid || Number(proc.ppid) || 0;
         var spawn = o.spawn || o.realRequire('child_process').spawn;
         var ortam = {};
         for (var a in env) { if (a.indexOf('EMPP_G_ORTU_') !== 0) ortam[a] = env[a]; }
+        var c = null, hataOldu = false;
         try {
-          var c = spawn('/bin/sh', ['-c', 'sleep ' + GK_BEKLE_SN + '; exec "$0" "$@"', ikili].concat(argv),
-            { detached: true, stdio: 'ignore', env: ortam });
-          if (c && c.unref) c.unref();
-        } catch (e) { dur.durum = 'baslatilamadi'; return; }
+          c = spawn('/bin/sh', ['-c', GK_BETIK, ikili, String(anaPid), gunlukYolu].concat(argv),
+            { detached: true, stdio: 'ignore', env: ortam, cwd: '/' });
+        } catch (e) { return atla('baslatilamadi', String((e && e.message) || e)); }
+        if (!c || typeof c.pid !== 'number' || !(c.pid > 0)) return atla('baslatilamadi', 'süreç kimliği yok');
+        try {
+          if (typeof c.on === 'function') {
+            c.on('error', function (e) {
+              hataOldu = true;
+              atla('baslatilamadi', String((e && e.message) || e));
+              rozetKaldir();
+            });
+          }
+        } catch (e) {}
+        try { if (c.unref) c.unref(); } catch (e) {}
         dur.durum = 'yeniden-basladi';
-        dur.neden = neden; dur.ikili = ikili; dur.argv = argv; dur.adres = adres;
-        try { console.info('[empp-g-kopru] ' + dur.surum + ': yeniden başlatılıyor (' + neden + '; ' + (adres || 'kök') + ')'); } catch (e) {}
-        zamanla(function () { try { win.close(); } catch (e) {} }, 300);
+        dur.neden = neden; dur.ikili = ikili; dur.argv = argv; dur.adres = adres; dur.anaPid = anaPid;
+        kaydet(dur.surum + ': yeniden başlatılıyor (' + neden + '; ' + (adres || 'kök') + '; ikili ' + ikili
+          + '; eski ana pid ' + anaPid + ')');
+        zamanla(function () {
+          if (hataOldu) return;
+          try { win.close(); } catch (e) {}
+        }, 300);
+        return true;
       };
       var degerlendir = function () {
         if (dur.durum === 'yeniden-basladi') return;
         var y = gkYokla(win);
         var gizli = !!y.gizli;
         var yapildi = false;
-        try { yapildi = ls.getItem(ybAnahtar) === dur.surum; } catch (e) { yapildi = true; }
-        var kr = gkKarar({ gizli: gizli, etkinlik: y.etkinlik, indirme: y.indirme, sonEtkilesim: sonEtkilesim,
-          simdi: simdi(), yapildi: yapildi, sonra: sonra });
+        try { yapildi = ls.getItem(GK_YB) === dur.surum; } catch (e) { yapildi = true; }
+        var kr = gkKarar({ gizli: gizli, etkinlik: y.etkinlik, indirme: y.indirme, sonEtkilesim: sonEtkilesimOku(),
+          simdi: simdi(), yapildi: yapildi, sonra: sonraMi() });
         dur.karar.push(kr);
-        if (kr === 'yok') { dur.durum = 'yapildi'; return; }
+        if (kr === 'yok') { dur.durum = 'yapildi'; kaydet(dur.surum + ': bu sürüm için yeniden başlatma yapılmıştı — atlandı'); return; }
+        if (hizSiniri()) { dur.durum = 'hiz-siniri'; kaydet(dur.surum + ': son yeniden başlatmadan bu yana 10 dk geçmedi — atlandı'); return; }
         if (kr === 'bekle') { zamanla(degerlendir, GK_ARA_MS); return; }
         if (kr === 'yenile') { yenidenBaslat(gizli ? 'gizli' : 'bos'); return; }
         if (rozetVar) return;
         rozetVar = true;
-        gkRozet(win, kr === 'rozet', function (karar) {
+        kaydet(dur.surum + ': kullanıcı meşgul — rozet (' + kr + ')');
+        rozetKutu = gkRozet(win, kr === 'rozet', function (karar) {
           dur.karar.push('rozet:' + karar);
-          if (karar === 'simdi' || karar === 'sure') { yenidenBaslat(karar); return; }
-          if (karar === 'sonra') { sonra = true; return; }
-          if (karar === 'kapat') { rozetVar = false; dur.durum = 'kapatildi'; }
+          if (karar === 'simdi' || karar === 'sure') { if (!yenidenBaslat(karar)) rozetKaldir(); return; }
+          if (karar === 'sonra') {
+            sonra = true;
+            try { ls.setItem(GK_SONRA, dur.surum); } catch (e) {}
+            kaydet(dur.surum + ': Sonra — otomatik yeniden başlatma yok');
+            return;
+          }
+          if (karar === 'kapat') { rozetVar = false; rozetKutu = null; dur.durum = 'kapatildi'; }
         });
       };
       var yokla = function () {
@@ -895,9 +1051,20 @@
         var n = yeniDurum();
         if (n) {
           var d = null;
-          try { d = g.ortuDurumuYukle({ kok: o.kok, ortuKoku: n.ortuKoku, fsSenkron: fsS }); } catch (e) { d = null; }
-          if (!d || !d.gecerli || String(d.surum) !== n.surum) { dur.durum = 'gecersiz'; return; }
+          try { d = g.ortuDurumuYukle({ kok: o.kok, ortuKoku: n.ortuKoku, fsSenkron: fsS }); } catch (e) { d = null; dur.hata = String((e && e.message) || e); }
+          if (!d || !d.gecerli || String(d.surum) !== n.surum) {
+            dur.durum = 'gecersiz';
+            dur.sebep = d ? String(d.sebep || (d.gecerli ? 'surum-uyusmaz' : '')) : 'yuklenemedi';
+            kaydet(n.surum + ': örtü geçersiz (' + dur.sebep + ') — yeniden başlatma yok');
+            return;
+          }
+          gunlukYolu = pathMod.join(n.ortuKoku, g.ORTU_GUNLUK || GK_GUNLUK);
           dur.surum = n.surum;
+          if (gkKopruKapali(fsS, pathMod, n.ortuKoku, d, g)) {
+            dur.durum = 'kapali-uzak';
+            kaydet(n.surum + ': manifestte kopru:false — köprü kapalı');
+            return;
+          }
           dur.durum = 'bekliyor';
           degerlendir();
           return;
@@ -910,12 +1077,15 @@
       return dur;
     } catch (e) {
       dur.durum = 'hata';
+      dur.hata = String((e && e.message) || e);
+      kaydet('hata: ' + dur.hata);
       return dur;
     }
   }
 
   if (typeof module !== 'undefined' && module.exports) module.exports = { createShim, makeResolver, install, installFetch, workPathForUrl, icerikKancasi, kokBul, ortuOkuyucu,
     imwinCoz, imwinYaz, menuSuz, menuBirlestir, kapakOku, kapakIdleri, yazmaKarari, kapakFetchYolu,
-    gKopruKur, gkKarar, gkYokla, gkDonusAdresi, gkAnaArgv, gkIkili, gkDonus, gkRozet };
+    gKopruKur, gkKarar, gkYokla, gkDonusAdresi, gkAnaArgv, gkAnaSurec, gkIkili, gkDonus, gkRozet,
+    gkKopruKapali, GK_BETIK };
   if (isRenderer) install(window);
 })();

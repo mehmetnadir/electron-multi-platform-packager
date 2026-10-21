@@ -2442,6 +2442,13 @@ function rYokla(W) {
       r.etkinlik = true; break;
     }
   } catch (e) {}
+  // Oynayan video / ses meşguldür (21.10 inceleme; fs-shim gkYokla ile aynı).
+  try {
+    var md = D.querySelectorAll('video, audio');
+    for (var j = 0; j < md.length; j++) {
+      if (md[j] && md[j].paused === false && !md[j].ended) { r.etkinlik = true; break; }
+    }
+  } catch (e) {}
   return r;
 }
 

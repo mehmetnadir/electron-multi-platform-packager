@@ -78,6 +78,7 @@ function sahteRenderer(saat, o = {}) {
       if (t === 'dialog' && e.getAttribute('open') != null && sec.includes('dialog[open]')) return true;
       if (e.getAttribute('role') === 'dialog' && sec.includes('[role="dialog"]')) return true;
       if (e.getAttribute('aria-modal') === 'true' && sec.includes('[aria-modal="true"]')) return true;
+      if ((t === 'video' || t === 'audio') && sec.split(',').map((x) => x.trim()).includes(t)) return true;
       return etiketler.has('__yok__');
     });
   };

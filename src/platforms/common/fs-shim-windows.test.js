@@ -171,11 +171,11 @@ test('kaynak: köprü dışında sahadaki shim (dee81ae) ile BAYT-AYNI — yaln�
   const ayiklanmis = s.slice(0, bas).concat(s.slice(son))
     .filter((x) => !x.includes('// G köprüsü (2026-10-21)') && !x.includes('win.__emppGKopru = gKopruKur('))
     .join('\n')
-    .replace('kapakFetchYolu,\n    gKopruKur, gkKarar, gkYokla, gkDonusAdresi, gkAnaArgv, gkIkili, gkDonus, gkRozet };', 'kapakFetchYolu };');
+    .replace('kapakFetchYolu,\n    gKopruKur, gkKarar, gkYokla, gkDonusAdresi, gkAnaArgv, gkAnaSurec, gkIkili, gkDonus, gkRozet,\n    gkKopruKapali, GK_BETIK };', 'kapakFetchYolu };');
   assert.equal(ayiklanmis, saha, 'köprü dışı kod değişmiş');
 });
 
-test('kaynak: köprü dışında platforma bağlı dal YOK; köprünün win32 çıkışı ilk denetimlerde', () => {
+test('kaynak: köprü dışında platforma bağlı dal YOK; köprünün yalnız-linux çıkışı ilk denetimlerde', () => {
   const s = YENI.split('\n');
   const bas = s.findIndex((x) => x.includes('* G KÖPRÜSÜ — eski ana süreç'));
   const dis = s.slice(0, bas - 1);
@@ -183,7 +183,7 @@ test('kaynak: köprü dışında platforma bağlı dal YOK; köprünün win32 ç
     'köprü dışı kodda platform dalı');
   const kur = YENI.slice(YENI.indexOf('function gKopruKur('));
   const ilk = kur.slice(0, kur.indexOf('var ls ='));
-  assert.match(ilk, /proc\.platform === 'win32'\) \{ dur\.durum = 'kapsam-disi'; return dur; \}/);
+  assert.match(ilk, /proc\.platform !== 'linux'\) \{ dur\.durum = 'kapsam-disi'; return dur; \}/);
 });
 
 for (const platform of ['win32', 'darwin', 'linux']) {
@@ -207,9 +207,10 @@ for (const platform of ['win32', 'darwin', 'linux']) {
     assert.equal(yeni.kokDegisti, false, 'paket köküne yazılmadı');
     assert.equal(eski.kokDegisti, false);
     assert.equal(eski.r.W.__emppGKopru, undefined);
-    if (platform === 'win32') {
+    if (platform === 'win32' || platform === 'darwin') {
       assert.equal(yeni.r.W.__emppGKopru.durum, 'kapsam-disi');
-      // Köprü win32'de HİÇBİR yan etki üretmez: require, localStorage, zamanlayıcı, dinleyici aynı.
+      // Köprü win32 ve darwin'de (21.10 inceleme: yalnız linux) HİÇBİR yan etki üretmez: require,
+      // localStorage, zamanlayıcı, dinleyici aynı.
       assert.deepEqual(yeni.r.kayit, eski.r.kayit);
     } else {
       assert.notEqual(yeni.r.W.__emppGKopru.durum, 'kapsam-disi');
@@ -241,8 +242,8 @@ for (const commit of SAHA_ESKI) {
 }
 
 test('renderer (win32): köprü içeride atsa bile shim kurulumu etkilenmez (install try/catch)', () => {
-  const bozuk = YENI.replace("var dur = { durum: 'yok', surum: '', karar: [], donus: null };",
-    "var dur = { durum: 'yok', surum: '', karar: [], donus: null }; throw new Error('kopru-patladi');");
+  const bozuk = YENI.replace("var dur = { durum: 'yok', surum: '', karar: [], donus: null, sebep: '', hata: '', gunluk: [] };",
+    "var dur = { durum: 'yok', surum: '', karar: [], donus: null, sebep: '', hata: '', gunluk: [] }; throw new Error('kopru-patladi');");
   assert.notEqual(bozuk, YENI);
   const kok = kurulumKur({ shim: bozuk });
   const r = renderer(bozuk, 'win32', kok, path.join(tmp('work'), 'work'));

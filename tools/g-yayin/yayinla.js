@@ -9,8 +9,9 @@
  * Kapsam (Nadir 26.09): kök `index.html`, set bileşimi (kitap ekle/çıkar), her kitabın
  * `bookN/43e23fce2b7009474555a77.js` motoru (+ `bookN/2b111….js` katman motoru, `--katman-motor`,
  * 21.10; Android ucuna YAZILMAZ) ve kök `empp-fs-shim.js` (`--fs-shim`, 21.10: eski istemcide yeniden
- * başlat + aynı sayfa köprüsü; YALNIZ Electron ucu, paketleyicinin shim'iyle bayt-aynı ve
- * `node --check` geçmeli — `fsShimDenetle`). Set bileşimi MENÜYÜ de kapsar: `--ekle`/`--cikar`
+ * başlat + aynı sayfa köprüsü; YALNIZ Electron ucu, paketleyicinin shim'inin git HEAD hâliyle
+ * bayt-aynı ve `node --check` geçmeli — `fsShimDenetle`; `--kopru-kapali` köprüyü bu sürüm için
+ * uzaktan kapatır: imzalı manifestte `kopru: false`). Set bileşimi MENÜYÜ de kapsar: `--ekle`/`--cikar`
  * kurulu paketin menü dosyalarını tutarlı günceller (`menu.js`; taban `--menu-taban` ya da önceki
  * G durumu); menü biçimi tanınmazsa yayın RED. `--menu-kaynak <build.zip|dizin>` kitap kümesi
  * değişmeden menü içeriği (kapak data: URI) değişimini build baytlarıyla yayınlar
@@ -179,6 +180,7 @@ function argsAyristir(argv) {
     ilk: false,
     index: null,
     fsShim: null,
+    kopruKapali: false,
     motorlar: {},
     katmanMotorlar: {},
     ekle: {},
@@ -216,6 +218,7 @@ function argsAyristir(argv) {
     else if (b === '--ilk') a.ilk = true;
     else if (b === '--index') a.index = deger();
     else if (b === '--fs-shim') a.fsShim = deger();
+    else if (b === '--kopru-kapali') a.kopruKapali = true;
     else if (b === '--motor') {
       const [k, v] = ciftAyir(deger(), b);
       a.motorlar[k] = v;
@@ -298,23 +301,53 @@ function indexDenetle(veri, yol) {
     throw new Error(`index HTML gibi görünmüyor: ${yol}`);
 }
 
+/** Depodaki kök shim'in yolu (git'e göre, depo köküne göreli). */
+const PAKET_FS_SHIM_GIT = 'src/platforms/common/fs-shim.js';
+
 /**
- * `--fs-shim` kapısı: 1) baytlar paketleyicinin shim'iyle (`PAKET_FS_SHIM`) AYNI — pakette nasıl
- * duruyorsa birebir; başka JS kök shim olarak yayınlanamaz. 2) `node --check` (CommonJS olarak,
- * `.cjs` geçici kopya; çalıştırmaz) geçer. Kusur → HATA (yayın yok). `ops.paketShim` yalnız test.
+ * Karşılaştırma tabanı: paketleyicinin shim'inin COMMITLENMİŞ hâli (`git show HEAD:<yol>`), çalışma
+ * ağacındaki dosya DEĞİL (21.10 inceleme: belgelenen `--fs-shim src/platforms/common/fs-shim.js`
+ * dosyayı kendisiyle karşılaştırıyordu; kirli ağaçtaki incelenmemiş shim bütün sahaya gidebilirdi).
+ * git yoksa / dosya HEAD'de yoksa HATA (kapalı yönde). `ops.gitKok` yalnız test.
+ */
+function paketShimTabani(ops = {}) {
+  const kok = ops.gitKok || path.join(__dirname, '..', '..');
+  const git = (args) => require('child_process').spawnSync('git', ['-C', kok].concat(args), {
+    encoding: 'buffer',
+    timeout: 30000,
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  const c = git(['rev-parse', '--verify', 'HEAD']);
+  const b = git(['show', `HEAD:${PAKET_FS_SHIM_GIT}`]);
+  if (c.error || c.status !== 0 || b.error || b.status !== 0) {
+    const ilk = String((b.stderr && b.stderr.toString()) || (b.error && b.error.message) || '').split('\n')[0];
+    throw new Error(`paketleyicinin shim'i git HEAD'den okunamadı (${kok}): ${ilk || 'git yok'}`);
+  }
+  return { veri: b.stdout, commit: c.stdout.toString().trim(), kaynak: `git HEAD:${PAKET_FS_SHIM_GIT}` };
+}
+
+/**
+ * `--fs-shim` kapısı: 1) baytlar paketleyicinin shim'inin git HEAD hâliyle AYNI (pakete giren dosya
+ * commitlenmiş ve incelenmiş olmalı; çalışma ağacındaki değişiklik RED). 2) `node --check` (CommonJS
+ * olarak, `.cjs` geçici kopya; çalıştırmaz) geçer. Kusur → HATA (yayın yok). Dönen
+ * `{commit, sha256, kaynak}` yayın raporuna yazılır. `ops.paketShim` (yalnız test) git yerine dosya.
  */
 function fsShimDenetle(veri, yol, geciciDizin, ops = {}) {
-  const paketYolu = ops.paketShim || PAKET_FS_SHIM;
-  let paket;
-  try {
-    paket = fs.readFileSync(paketYolu);
-  } catch (e) {
-    throw new Error(`paketleyicinin shim'i okunamadı: ${paketYolu}`);
+  let taban;
+  if (ops.paketShim) {
+    try {
+      taban = { veri: fs.readFileSync(ops.paketShim), commit: null, kaynak: ops.paketShim };
+    } catch (e) {
+      throw new Error(`paketleyicinin shim'i okunamadı: ${ops.paketShim}`);
+    }
+  } else {
+    taban = paketShimTabani(ops);
   }
-  if (!veri.equals(paket)) {
+  if (!veri.equals(taban.veri)) {
     throw new Error(
       `--fs-shim paketleyicinin shim'i değil (sha256 ${sha256(veri).slice(0, 12)} ≠ ` +
-        `${sha256(paket).slice(0, 12)} ${paketYolu}): ${yol}`,
+        `${sha256(taban.veri).slice(0, 12)} ${taban.kaynak}${taban.commit ? ' @' + taban.commit.slice(0, 12) : ''}` +
+        `; çalışma ağacındaki değişiklik commitlenmeden yayınlanmaz): ${yol}`,
     );
   }
   fs.mkdirSync(geciciDizin, { recursive: true });
@@ -337,6 +370,7 @@ function fsShimDenetle(veri, yol, geciciDizin, ops = {}) {
     const ilk = String(r.stderr || (r.error && r.error.message) || '').split('\n').find((s) => s.trim());
     throw new Error(`--fs-shim sözdizimi denetimi (node --check) geçmedi: ${ilk || r.status} — ${yol}`);
   }
+  return { commit: taban.commit, sha256: sha256(veri), kaynak: taban.kaynak };
 }
 
 /** `.sig` dahil manifest çiftini dosyadan ya da https adresinden getirir; yoksa null. */
@@ -762,9 +796,10 @@ async function yayinla(a, ops = {}) {
     degisiklik.katmanMotorlar[d] = { sha256: sha256(v), boyut: v.length };
     yazilacakKabuk.set(durum.katmanMotorYolu(d), v);
   }
+  let fsShimKaynagi = null;
   if (a.fsShim) {
     const v = dosyaOku(a.fsShim, '--fs-shim');
-    fsShimDenetle(v, a.fsShim, geciciDizin, ops);
+    fsShimKaynagi = fsShimDenetle(v, a.fsShim, geciciDizin, ops);
     degisiklik.shim = { sha256: sha256(v), boyut: v.length };
     yazilacakKabuk.set(durum.FS_SHIM_DOSYA_ADI, v);
   }
@@ -895,6 +930,9 @@ async function yayinla(a, ops = {}) {
     kabuk: yeni.kabuk,
     kitaplar: yeni.kitaplar,
   };
+  // Uzaktan kapatma (21.10): eski istemci köprüsü (kök empp-fs-shim.js) bu sürüm için çalışmaz.
+  // İmzalıdır; yalnız bu yayında geçerli (birikimli değil) — gereken her yayında yeniden verilir.
+  if (a.kopruKapali) manifest.kopru = false;
   const govde = Buffer.from(JSON.stringify(manifest), 'utf8');
   const imza = anahtar.imzala(govde, an.ozel, an.acik);
   const surumJson = Buffer.from(JSON.stringify({ surum, uretim, setKimligi }), 'utf8');
@@ -1018,6 +1056,10 @@ async function yayinla(a, ops = {}) {
     degisenKitap: yeni.ozet.degisenKitap,
     /** Eklenen kitap → fs-shim sonucu ('enjekte' | 'zaten-var' | 'index-yok'). */
     fsShim: Object.fromEntries([...arsivler].map(([d, ar]) => [d, ar.fsShim])),
+    /** Kök `empp-fs-shim.js` yayınlandıysa kaynağı: git commit + sha256 (21.10). */
+    kokFsShim: fsShimKaynagi,
+    /** `--kopru-kapali`: manifestte `kopru: false` (eski istemci köprüsü bu sürümde çalışmaz). */
+    kopruKapali: !!a.kopruKapali,
     /** `--ekle`/`--cikar`'ın menüye yansıması: biçim, kitap sonuçları, değişenler, tabanlar. */
     menu: menuRaporu,
     /** Android ekleme kapısı: {donuk, yeniEkleme, devralinanEkleme, kabul, uyari, dosya}. */
@@ -1418,7 +1460,9 @@ module.exports = {
   androidDurumu,
   androidManifesti,
   fsShimDenetle,
+  paketShimTabani,
   PAKET_FS_SHIM,
+  PAKET_FS_SHIM_GIT,
   MANIFEST_SEMASI,
   KANAL,
   R2_ONEKI,

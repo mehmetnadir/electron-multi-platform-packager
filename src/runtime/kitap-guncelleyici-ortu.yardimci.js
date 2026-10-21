@@ -102,6 +102,8 @@ function yayinRotalari(o) {
     kabuk,
     kitaplar,
   };
+  // Ek manifest alanları (ör. köprünün uzaktan kapatma anahtarı `kopru: false`).
+  if (o.manifestEk) Object.assign(govde, o.manifestEk);
   const manifest = Buffer.from(JSON.stringify(govde));
   // surum.json imzasız TETİKTİR: `surumTetik` ile "yalan söyleyen" tetik sınanır.
   r[`${kok}/surum.json`] = JSON.stringify({

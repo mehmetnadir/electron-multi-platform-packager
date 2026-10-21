@@ -32,6 +32,29 @@ const SET = '81902';
 const TABAN = 'https://ornek.invalid/guncelleme';
 const PAKET_SHIM = path.join(__dirname, '..', '..', 'src', 'platforms', 'common', 'fs-shim.js');
 const sha = (v) => crypto.createHash('sha256').update(v).digest('hex');
+const { spawnSync } = require('child_process');
+
+/**
+ * Kapı tabanı git HEAD'dir (21.10): testler geliştiricinin çalışma ağacına bağlı kalmasın diye
+ * paketleyicinin shim'i geçici bir depoya COMMITLENİR (`ops.gitKok`). `veri` verilmezse bugünkü shim.
+ */
+function gitDeposu(veri) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'g-fs-shim-git-'));
+  const hedef = path.join(d, y.PAKET_FS_SHIM_GIT);
+  fs.mkdirSync(path.dirname(hedef), { recursive: true });
+  fs.writeFileSync(hedef, veri == null ? fs.readFileSync(PAKET_SHIM) : veri);
+  const git = (...a) => {
+    const r = spawnSync('git', ['-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t.invalid', ...a], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  git('init', '-q');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'shim');
+  return { d, hedef, commit: git('rev-parse', 'HEAD') };
+}
+let DEPO = null;
+const depo = () => (DEPO = DEPO || gitDeposu());
 const ozet = (s) => ({ sha256: sha(s), boyut: Buffer.byteLength(s) });
 
 function ortam() {
@@ -66,7 +89,7 @@ async function uret(o, ek = {}, ops = {}) {
       cikar: [],
       ...ek,
     },
-    { gunluk: () => {}, ...ops },
+    { gunluk: () => {}, gitKok: depo().d, ...ops },
   );
 }
 
@@ -254,8 +277,75 @@ test('kapı: sözdizimi bozuk shim RED (node --check)', async () => {
 
 test('kapı: paketleyicinin shim\'i node --check geçer; geçici kopya kalmaz', () => {
   const g = fs.mkdtempSync(path.join(os.tmpdir(), 'g-fs-shim-k-'));
-  y.fsShimDenetle(fs.readFileSync(PAKET_SHIM), PAKET_SHIM, g);
+  const r = y.fsShimDenetle(fs.readFileSync(PAKET_SHIM), PAKET_SHIM, g, { gitKok: depo().d });
   assert.deepEqual(fs.readdirSync(g), []);
+  assert.deepEqual(r, { commit: depo().commit, sha256: sha(fs.readFileSync(PAKET_SHIM)), kaynak: 'git HEAD:' + y.PAKET_FS_SHIM_GIT });
+});
+
+test('kapı (21.10): çalışma ağacında değiştirilmiş, commitlenmemiş shim RED — dosya kendisiyle karşılaştırılmaz', () => {
+  const g = fs.mkdtempSync(path.join(os.tmpdir(), 'g-fs-shim-k-'));
+  const rp = gitDeposu('/* commitli shim */\n');
+  fs.writeFileSync(rp.hedef, '/* commitlenmemiş değişiklik */\n');
+  // Belgelenen kullanım: --fs-shim <depo>/src/platforms/common/fs-shim.js (aynı dosya).
+  assert.throws(() => y.fsShimDenetle(fs.readFileSync(rp.hedef), rp.hedef, g, { gitKok: rp.d }), /commitlenmeden yayınlanmaz/);
+  const r = y.fsShimDenetle(Buffer.from('/* commitli shim */\n'), rp.hedef, g, { gitKok: rp.d });
+  assert.equal(r.commit, rp.commit);
+});
+
+test('kapı (21.10): git deposu yoksa ya da shim HEAD\'de yoksa RED (kapalı yönde)', () => {
+  const g = fs.mkdtempSync(path.join(os.tmpdir(), 'g-fs-shim-k-'));
+  const bos = fs.mkdtempSync(path.join(os.tmpdir(), 'g-fs-shim-depo-yok-'));
+  assert.throws(() => y.fsShimDenetle(fs.readFileSync(PAKET_SHIM), PAKET_SHIM, g, { gitKok: bos }), /git HEAD'den okunamadı/);
+});
+
+test('sentinel: PAKET_FS_SHIM_GIT depo köküne göre paketleyicinin shim yolu', () => {
+  assert.equal(path.resolve(__dirname, '..', '..', y.PAKET_FS_SHIM_GIT), path.resolve(PAKET_SHIM));
+});
+
+test('yayinla raporu: kök shim kaynağı (commit + sha256) yazılır', async () => {
+  const o = ortam();
+  const r = await uret(o);
+  assert.deepEqual(r.kokFsShim, { commit: depo().commit, sha256: sha(fs.readFileSync(PAKET_SHIM)), kaynak: 'git HEAD:' + y.PAKET_FS_SHIM_GIT });
+  assert.deepEqual(JSON.parse(fs.readFileSync(r.plan, 'utf8')).kokFsShim, r.kokFsShim);
+  assert.equal(r.kopruKapali, false);
+  assert.ok(!('kopru' in JSON.parse(oku(o, 'manifest.json'))), 'bayrak yoksa manifest alanı yok');
+});
+
+test('--kopru-kapali: imzalı manifestte kopru:false; istemci kabul eder; köprü bu sürümü kapalı görür', async () => {
+  assert.equal(y.argsAyristir(['--kopru-kapali']).kopruKapali, true);
+  assert.equal(y.argsAyristir([]).kopruKapali, false);
+  const o = ortam();
+  const sunucu = http.createServer((istek, yanit) => {
+    const yol = decodeURIComponent(istek.url.split('?')[0]);
+    const p = yol.startsWith('/guncelleme/') ? path.join(o.cikti, ...yol.slice(12).split('/')) : null;
+    if (!p || !fs.existsSync(p) || !fs.statSync(p).isFile()) { yanit.statusCode = 404; yanit.end('yok'); return; }
+    yanit.end(fs.readFileSync(p));
+  });
+  await new Promise((c) => sunucu.listen(0, '127.0.0.1', c));
+  try {
+    o.taban = `http://127.0.0.1:${sunucu.address().port}/guncelleme`;
+    const r = await uret(o, { kopruKapali: true });
+    assert.equal(r.kopruKapali, true);
+    const m = JSON.parse(oku(o, 'manifest.json'));
+    assert.equal(m.kopru, false);
+    assert.ok(anahtar.dogrula(oku(o, 'manifest.json'), oku(o, 'manifest.json.sig').toString('utf8'), o.acik), 'imzalı');
+    assert.equal(JSON.parse(oku(o, 'android', 'manifest.json')).kopru, false);
+    const kok = path.join(o.d, 'kurulum', 'resources', 'app.asar');
+    fs.mkdirSync(path.join(kok, 'book1'), { recursive: true });
+    fs.writeFileSync(path.join(kok, 'index.html'), '<html>menu</html>');
+    fs.writeFileSync(path.join(kok, 'book1', M), 'motor-v0');
+    const ortuKoku = path.join(path.dirname(kok), 'empp-guncelleme');
+    const set = { sema: 2, setKimligi: SET, taban: o.taban, imza: { alg: 'ed25519', acikAnahtar: o.acik } };
+    fs.writeFileSync(path.join(kok, 'empp-set.json'), JSON.stringify(set));
+    const k = await kg.guncellemeyiCalistir({ taban: o.taban, set, kok, ortuKoku, zamanAsimi: 5000, gunluk: () => {} });
+    assert.equal(k.durum, 'guncellendi', JSON.stringify(k));
+    const d = kg.ortuDurumuYukle({ kok, ortuKoku, set });
+    assert.equal(d.gecerli, true, d.sebep);
+    const kopruShim = require('../../src/platforms/common/fs-shim');
+    assert.equal(kopruShim.gkKopruKapali(fs, path, ortuKoku, d, kg), true, 'köprü kapalı görür');
+  } finally {
+    await new Promise((c) => sunucu.close(c));
+  }
 });
 
 test('argsAyristir: --fs-shim <yol>; değersiz RED', () => {
