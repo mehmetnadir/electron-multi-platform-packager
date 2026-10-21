@@ -344,9 +344,15 @@ function webzYaz(t, sirali) {
     const tn = JSON.parse(t.tanim);
     if (!Array.isArray(tn.kitaplar)) throw new Error(`${TANIM}: kitaplar dizisi yok`);
     const eski = new Map(tn.kitaplar.filter(Boolean).map((k) => [k.klasor, k]));
-    const kitaplar = Object.entries(books).filter(([, b]) => !(b && b.type === 'link'))
+    // Link kartı tanıma YENİ girmez; tanımda zaten varsa (Swift kabuğu `icerikTuru: "link"` yazar,
+    // 45550 r2-2.25.7) korunur — silinirse sonraki kabuk tazelemesi kartı menüden düşürür (21.10).
+    const kitaplar = Object.entries(books)
+      .filter(([d, b]) => !(b && b.type === 'link') || eski.has(d))
       .map(([d, b]) => {
       const e = eski.get(d);
+      if (e && b && b.type === 'link') {
+        return { ...e, ad: b.title, ...(typeof b.url === 'string' ? { baglanti: b.url } : {}) };
+      }
       if (e) return { ...e, ad: b.title };
       return {
         ad: b.title, assetId: b.assetId, dugmeGorseliVarMi: false, grup: '',
