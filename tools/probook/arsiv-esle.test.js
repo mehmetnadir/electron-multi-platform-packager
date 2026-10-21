@@ -127,6 +127,7 @@ test('kopan aktarım kaldığı yerden sürer: rsync --partial + zaman aşımı'
 
 // MOTOR KANONİĞİ (2026-09-26, E3): aynı akış 43e23 kanoniğini de taşır; eşitlik doğrulanmış sha12.
 const MOTOR = '43e23fce2b7009474555a77.js';
+const ESLIK = '2b111a3aee86ed32e95ac48.js';
 const sha12 = (x) => crypto.createHash('sha256').update(x).digest('hex').slice(0, 12);
 function macMotor(o, icerik = 'KANONIK-v2') {
   const d = path.join(o.kok, 'mac-motor');
@@ -136,6 +137,60 @@ function macMotor(o, icerik = 'KANONIK-v2') {
   return { yol: path.join(d, 'kanonik.json'), sha: sha12(icerik) };
 }
 const pbMotor = (o) => path.join(o.pbEv, '.empp-agent', 'motor');
+
+// EŞLİK (21.10): kancalı kanonik (43e23 + 2b111) ProBook'a EŞLİKLE gider; eşlik eşitliği imzaya girer.
+function macMotorEslikli(o, motor = 'KANCALI-43e23', eslik = 'KATMAN-2b111') {
+  const d = path.join(o.kok, 'mac-motor-eslikli');
+  fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(d, MOTOR), motor);
+  fs.writeFileSync(path.join(d, ESLIK), eslik);
+  fs.writeFileSync(path.join(d, 'kanonik.json'), JSON.stringify({
+    sha12: sha12(motor), surum: '2026.10.21', surumler: {},
+    eslik: [{ ad: ESLIK, sha12: sha12(eslik), boyut: Buffer.byteLength(eslik) }],
+  }));
+  return { yol: path.join(d, 'kanonik.json'), imza: `${sha12(motor)}+${sha12(eslik)}`, eslik };
+}
+
+test('eşlik: 2b111 de ProBook motor klasörüne gider; imza motor+eşlik; ikinci koşu iş yok', () => {
+  const o = ortam();
+  assert.equal(kos(o).status, 0);
+  const m = macMotorEslikli(o);
+  const r = kos(o, { EMPP_MOTOR_KANONIK: m.yol });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, new RegExp(`motor Mac: ${m.imza.replace('+', '\\+')} ProBook: yok`));
+  assert.equal(fs.readFileSync(path.join(pbMotor(o), MOTOR), 'utf8'), 'KANCALI-43e23');
+  assert.equal(fs.readFileSync(path.join(pbMotor(o), ESLIK), 'utf8'), m.eslik, 'eşlik dosyası ProBook\'a gitti');
+  const { kanonikOzetEsz } = require('../../src/packaging/motor-surumu');
+  assert.equal(kanonikOzetEsz(path.join(pbMotor(o), 'kanonik.json')).imza, m.imza, 'ProBook nabzı eşliği de doğrular');
+  assert.match(kos(o, { EMPP_MOTOR_KANONIK: m.yol }).stdout, /esit — is yok/);
+});
+
+test('eşlik: motor aynı, ProBook eşliği farklı/eksik → yeniden eşitlenir (motor-yalnız eşleme yetmez)', () => {
+  const o = ortam();
+  assert.equal(kos(o).status, 0);
+  const m = macMotorEslikli(o);
+  assert.equal(kos(o, { EMPP_MOTOR_KANONIK: m.yol }).status, 0);
+  fs.writeFileSync(path.join(pbMotor(o), ESLIK), 'BOZUK-ESLIK');
+  const r = kos(o, { EMPP_MOTOR_KANONIK: m.yol });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /ProBook: yok/, 'bozuk eşlikli ProBook kanoniği doğrulanamaz → yok');
+  assert.equal(fs.readFileSync(path.join(pbMotor(o), ESLIK), 'utf8'), m.eslik);
+  fs.rmSync(path.join(pbMotor(o), ESLIK)); // eşlik tümden yok
+  const r2 = kos(o, { EMPP_MOTOR_KANONIK: m.yol });
+  assert.equal(r2.status, 0, r2.stdout + r2.stderr);
+  assert.equal(fs.readFileSync(path.join(pbMotor(o), ESLIK), 'utf8'), m.eslik);
+});
+
+test('eşlik: Mac eşliği bozuksa (hash tutmaz) Mac kanoniği YOK sayılır, ProBook\'a bir şey gitmez', () => {
+  const o = ortam();
+  assert.equal(kos(o).status, 0);
+  const m = macMotorEslikli(o);
+  fs.writeFileSync(path.join(o.kok, 'mac-motor-eslikli', ESLIK), 'MAC-ESLIK-BOZULDU');
+  const r = kos(o, { EMPP_MOTOR_KANONIK: m.yol });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /motor Mac: yok/);
+  assert.equal(fs.existsSync(path.join(pbMotor(o), MOTOR)), false);
+});
 
 test('motor farkı (arşiv eşit): ProBook duraklatılır, motor + kanonik.json aktarılır, doğrulanınca kaldırılır', () => {
   const o = ortam();
@@ -212,15 +267,67 @@ test('eşlik: betikteki bağımlılıksız MOTOR_JS = motor-surumu.kanonikOzetEs
     kisaSha: { json: { sha12: sha12('A').slice(0, 8), surum: '1.2' }, motor: 'A' },
     jsonBozuk: { json: '{bozuk', motor: 'A' },
     boslukluSurum: { json: { sha12: sha12('A'), surum: ' 2026.9.12 ' }, motor: 'A' },
+    // EŞLİK (21.10): kanca eşliği doğrulanır; eşlik hash/boyut/ad/kanca kuralı iki tarafta aynı.
+    eslikGecerli: {
+      json: { sha12: sha12('K'), surum: '2026.10.21', eslik: [{ ad: ESLIK, sha12: sha12('E1'), boyut: 2 }] },
+      motor: 'K', ek: { [ESLIK]: 'E1' },
+    },
+    eslikBoyutsuz: {
+      json: { sha12: sha12('K'), surum: '2026.10.21', eslik: [{ ad: ESLIK, sha12: sha12('E1') }] },
+      motor: 'K', ek: { [ESLIK]: 'E1' },
+    },
+    eslikHashTutmaz: {
+      json: { sha12: sha12('K'), surum: '2026.10.21', eslik: [{ ad: ESLIK, sha12: sha12('E1'), boyut: 2 }] },
+      motor: 'K', ek: { [ESLIK]: 'E2' },
+    },
+    eslikBoyutTutmaz: {
+      json: { sha12: sha12('K'), surum: '2026.10.21', eslik: [{ ad: ESLIK, sha12: sha12('E1'), boyut: 9 }] },
+      motor: 'K', ek: { [ESLIK]: 'E1' },
+    },
+    eslikDosyasiYok: {
+      json: { sha12: sha12('K'), surum: '2026.10.21', eslik: [{ ad: ESLIK, sha12: sha12('E1') }] },
+      motor: 'K',
+    },
+    eslikAdiYol: {
+      json: { sha12: sha12('K'), surum: '2026.10.21', eslik: [{ ad: '../x.js', sha12: sha12('E1') }] },
+      motor: 'K', ek: { 'x.js': 'E1' },
+    },
+    eslikAdiMotor: {
+      json: { sha12: sha12('K'), surum: '2026.10.21', eslik: [{ ad: MOTOR, sha12: sha12('K') }] },
+      motor: 'K',
+    },
+    eslikCift: {
+      json: {
+        sha12: sha12('K'), surum: '2026.10.21',
+        eslik: [{ ad: ESLIK, sha12: sha12('E1') }, { ad: ESLIK, sha12: sha12('E1') }],
+      },
+      motor: 'K', ek: { [ESLIK]: 'E1' },
+    },
+    eslikDiziDegil: { json: { sha12: sha12('K'), surum: '2026.10.21', eslik: 'x' }, motor: 'K' },
+    eslikBosDizi: { json: { sha12: sha12('K'), surum: '2026.10.21', eslik: [] }, motor: 'K' },
+    kancaliEslikSiz: { json: { sha12: sha12('K __q8h'), surum: '2026.10.21' }, motor: 'K __q8h' },
+    kancaliAdlaEslikli: {
+      json: { sha12: sha12(`K ${ESLIK}`), surum: '2026.10.21', eslik: [{ ad: ESLIK, sha12: sha12('E1') }] },
+      motor: `K ${ESLIK}`, ek: { [ESLIK]: 'E1' },
+    },
+    ozelAdliKancali: {
+      json: { sha12: sha12('K ozel.js'), surum: '2026.10.21', eslik: [{ ad: 'ozel.js', sha12: sha12('E1') }] },
+      motor: 'K ozel.js', ek: { 'ozel.js': 'E1' },
+    },
   };
   for (const [ad, d] of Object.entries(durumlar)) {
     const dz = path.join(kok, ad);
     fs.mkdirSync(dz);
     fs.writeFileSync(path.join(dz, 'kanonik.json'), typeof d.json === 'string' ? d.json : JSON.stringify(d.json));
     if (d.motor !== null) fs.writeFileSync(path.join(dz, MOTOR), d.motor);
+    for (const [eAd, eIcerik] of Object.entries(d.ek || {})) fs.writeFileSync(path.join(dz, eAd), eIcerik);
     const kabuk = spawnSync(process.execPath, ['-e', js, path.join(dz, 'kanonik.json')], { encoding: 'utf8' }).stdout.trim();
     const o = kanonikOzetEsz(path.join(dz, 'kanonik.json'));
-    assert.equal(kabuk, o ? o.sha12 : 'yok', ad);
+    assert.equal(kabuk, o ? (o.imza || o.sha12) : 'yok', ad);
+    if (ad === 'eslikGecerli') assert.equal(kabuk, `${sha12('K')}+${sha12('E1')}`, 'imza = motor + eşlik');
+    if (/^eslik(HashTutmaz|BoyutTutmaz|DosyasiYok|AdiYol|AdiMotor|Cift|DiziDegil)$|EslikSiz$/.test(ad)) {
+      assert.equal(kabuk, 'yok', `${ad}: şüphede yok`);
+    }
   }
   assert.equal(spawnSync(process.execPath, ['-e', js, path.join(kok, 'yok.json')], { encoding: 'utf8' }).stdout.trim(), 'yok');
 });

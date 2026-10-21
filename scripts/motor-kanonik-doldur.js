@@ -22,14 +22,21 @@
  * almazsa YAZILMAZ (bayat dosya yeni kanonik olamaz). Her yazımda önceki kanonik `surumler`
  * haritasına eklenir (sha12 → surum) — motorDegistir "kanonikten yeni" kopyayı bu haritadan tanır.
  *
+ * TESLİM KLASÖRÜ (21.10, tek kanonik — Etkinlik K155): `--teslim <dizin>` Etkinlik'in teslim klasöründen
+ * 43e23 + eşliği alır ve `SHA256SUMS` (+ varsa `MD5SUMS`) ile DOĞRULAR: iki dosya da özet dosyasında
+ * listelenmeli, hash'ler tutmalı; tutmazsa hiçbir şey yazılmaz. `--kaynak`/`--eslik` ile birlikte verilmez.
+ * Tek komut: `node scripts/motor-kanonik-doldur.js --teslim <dizin> [--surum a.b.c]`.
+ *
  * Yazım sırası: 43e23 → eşlik → kanonik.json (her biri geçici dosya + yeniden adlandırma). Ara
  * durumda `kanonikYukle` sha12 uyuşmazlığı görür ve null döner (hiçbir şey değişmez).
  *
  * Kullanım: node scripts/motor-kanonik-doldur.js [--kaynak <js> | --kaynak-url <https>]
  *   [--eslik <js> | --eslik-url <https>] [--surum <a.b.c>] [--hedef <dir>] [--srv21]
+ *   node scripts/motor-kanonik-doldur.js --teslim <dizin> [--surum <a.b.c>] [--hedef <dir>]
  */
 const path = require('path');
 const os = require('os');
+const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const fs = require('fs-extra');
 const M = require('../src/packaging/motor-surumu');
@@ -128,9 +135,58 @@ function eslikKaynagi({ al, kaynak, indirFn, gecici }) {
   return fs.existsSync(yan) ? { yol: yan, etiket: yan } : null;
 }
 
+/**
+ * Teslim klasöründeki özet dosyalarını doğrular. `SHA256SUMS` ZORUNLU; `MD5SUMS` varsa o da tutmalı.
+ * Hedef dosyalar (43e23 + eşlik) her özet dosyasında listelenmeli; özet dosyasındaki VAR olan her
+ * dosya da tutmalı (bir başka dosyanın bozuk olması teslimi şüpheli yapar). Satır biçimi:
+ * `<hex>  <yol>` ya da `<hex> *<yol>`; yol teslim klasörüne göre.
+ * @returns {{kaynak:string, eslik:string}} doğrulanmış yollar
+ */
+function teslimDogrula(dizin) {
+  if (!fs.existsSync(dizin)) throw new Error(`teslim klasörü yok: ${dizin}`);
+  const hedefler = [AD, M.ESLIK_AD_VARSAYILAN];
+  for (const ad of hedefler) {
+    if (!fs.existsSync(path.join(dizin, ad))) throw new Error(`teslimde ${ad} yok: ${dizin}`);
+  }
+  const takimlar = [['SHA256SUMS', 'sha256', true], ['MD5SUMS', 'md5', false]];
+  for (const [dosyaAd, algo, zorunlu] of takimlar) {
+    const yol = path.join(dizin, dosyaAd);
+    if (!fs.existsSync(yol)) {
+      if (zorunlu) throw new Error(`teslimde ${dosyaAd} yok — doğrulanamayan dosya kanonik olamaz`);
+      continue;
+    }
+    const kayitli = new Map();
+    for (const satir of fs.readFileSync(yol, 'utf8').split(/\r?\n/)) {
+      const m = satir.match(/^([0-9a-fA-F]{32,64}) [ *](.+)$/);
+      if (m) kayitli.set(path.normalize(m[2]), m[1].toLowerCase());
+    }
+    for (const ad of hedefler) {
+      if (!kayitli.has(ad)) throw new Error(`${dosyaAd} içinde ${ad} listelenmemiş`);
+    }
+    for (const [goreli, beklenen] of kayitli) {
+      const tam = path.join(dizin, goreli);
+      if (!fs.existsSync(tam)) continue; // listede olup teslimde olmayan dosya bu doldurmayı ilgilendirmez
+      const gercek = crypto.createHash(algo).update(fs.readFileSync(tam)).digest('hex');
+      if (gercek !== beklenen) {
+        throw new Error(`${dosyaAd} tutmuyor: ${goreli} (beklenen ${beklenen.slice(0, 12)}, gerçek ${gercek.slice(0, 12)})`);
+      }
+    }
+  }
+  return { kaynak: path.join(dizin, AD), eslik: path.join(dizin, M.ESLIK_AD_VARSAYILAN) };
+}
+
 function ana(argv, bag = {}) {
   const indirFn = bag.indir || indir;
-  const al = (ad, vars) => { const i = argv.indexOf(ad); return i >= 0 ? argv[i + 1] : vars; };
+  let al = (ad, vars) => { const i = argv.indexOf(ad); return i >= 0 ? argv[i + 1] : vars; };
+  const teslim = al('--teslim', null);
+  if (teslim) {
+    if (['--kaynak', '--kaynak-url', '--eslik', '--eslik-url'].some((b) => argv.includes(b))) {
+      throw new Error('--teslim ile --kaynak/--kaynak-url/--eslik/--eslik-url birlikte verilemez');
+    }
+    const t = teslimDogrula(teslim);
+    const ilk = al;
+    al = (ad, vars) => (ad === '--kaynak' ? t.kaynak : ad === '--eslik' ? t.eslik : ilk(ad, vars));
+  }
   const hedef = al('--hedef', VARSAYILAN_HEDEF);
   const gecici = fs.mkdtempSync(path.join(os.tmpdir(), 'motor-doldur-'));
   try {
@@ -213,4 +269,4 @@ if (require.main === module) {
   try { ana(process.argv.slice(2)); } catch (e) { console.error(`HATA: ${e.message}`); process.exit(1); }
 }
 
-module.exports = { surumUret, surumSec, kanonikKur, SIMGELER, ana };
+module.exports = { surumUret, surumSec, kanonikKur, teslimDogrula, SIMGELER, ana };

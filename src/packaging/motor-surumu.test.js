@@ -509,3 +509,60 @@ test('damgaSatiri: eslik ve kancali-korunan yalnız varsa basılır; ayrıştır
   assert.equal(o['kancali-korunan'], '4');
   assert.equal(o.durum, 'karisik');
 });
+
+test('kanonikOzetEsz: eşlik doğrulanır (imza = motor+eşlik); eşlik bozuksa ya da eşliksiz kancalıysa null (kanonikYukle ile aynı ölçüt)', async () => {
+  const a = await kancaAlani({ paketMotoru: 'X', kanonikKancali: true });
+  try {
+    const o = M.kanonikOzetEsz(a.kYol);
+    assert.equal(o.sha12, sha12(a.kanonikIcerik));
+    assert.equal(o.surum, '2026.10.21');
+    assert.deepEqual(o.eslik, [sha12(ESLIK_ICERIK)]);
+    assert.equal(o.imza, `${o.sha12}+${sha12(ESLIK_ICERIK)}`);
+    assert.equal((await M.kanonikYukle(a.kYol)).sha12, o.sha12);
+    assert.equal(M.kanonikDogrulaEsz(a.kYol).kancali, true);
+
+    await fs.writeFile(path.join(a.kdir, ESLIK_AD), 'BOZULDU');
+    assert.equal(M.kanonikOzetEsz(a.kYol), null, 'eşlik sha12 tutmaz → null (nabız/ProBook "doğrulandı" demez)');
+    assert.equal(await M.kanonikYukle(a.kYol), null);
+
+    await fs.remove(path.join(a.kdir, ESLIK_AD));
+    assert.equal(M.kanonikOzetEsz(a.kYol), null, 'eşlik dosyası yok → null');
+
+    await fs.writeFile(path.join(a.kdir, ESLIK_AD), ESLIK_ICERIK);
+    const j = JSON.parse(await fs.readFile(a.kYol, 'utf8'));
+    delete j.eslik;
+    await fs.writeFile(a.kYol, JSON.stringify(j));
+    assert.equal(M.kanonikOzetEsz(a.kYol), null, 'kancalı motor eşliksiz bildirildi → null');
+  } finally { await fs.remove(a.tmp); }
+});
+
+test('kanonikOzetEsz: kancasız eşliksiz kanonik eski biçimde döner ({sha12, surum}; eslik/imza alanı YOK)', async () => {
+  const a = await kancaAlani({ paketMotoru: 'X', kanonikKancali: false, eslikYaz: false, eslikBildir: false });
+  try {
+    assert.deepEqual(M.kanonikOzetEsz(a.kYol), { sha12: sha12(a.kanonikIcerik), surum: '2026.10.21' });
+  } finally { await fs.remove(a.tmp); }
+});
+
+test('TEK KANONİK (K155): kancalı kanonik varken kaynaktaki kancalı ve kancasız her kopya kanonikle değişir; surumler\'de YÜKSEK olan korunur', async () => {
+  const YENI = kancali('SONRAKI-DERLEME');
+  for (const [ad, paketMotoru, beklenenKarar] of [
+    ['kancasız yabancı', 'YAYINCI-ESKI', 'degisti'],
+    ['kancalı yabancı (başka taban + kanca)', kancali('BASKA-TABAN'), 'degisti'],
+    ['surumler\'de yüksek sürüm', YENI, 'yeni'],
+  ]) {
+    const a = await kancaAlani({ paketMotoru, kanonikKancali: true });
+    try {
+      const j = JSON.parse(await fs.readFile(a.kYol, 'utf8'));
+      j.surumler = { [sha12(YENI)]: '2026.11.5' };
+      await fs.writeFile(a.kYol, JSON.stringify(j));
+      const damga = await M.motorDegistir(a.kok, a.kYol);
+      const kopyaKararlari = [...new Set(damga.kopyalar.map((k) => k.karar))];
+      assert.deepEqual(kopyaKararlari, [beklenenKarar], ad);
+      assert.equal(damga.durum, 'guncel', ad);
+      const kapi = await M.motorKapisi(a.kok, await M.kanonikYukle(a.kYol));
+      assert.equal(kapi.gecti, true, `${ad}: ${kapi.sebep}`);
+      const ana = await fs.readFile(path.join(a.kok, M.MOTOR_DOSYA_ADI), 'utf8');
+      assert.equal(ana, beklenenKarar === 'yeni' ? YENI : a.kanonikIcerik, ad);
+    } finally { await fs.remove(a.tmp); }
+  }
+});

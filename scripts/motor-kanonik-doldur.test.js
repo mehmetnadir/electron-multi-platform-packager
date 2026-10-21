@@ -165,3 +165,64 @@ test('ana: geriye giden yeni kanonik YAZILMAZ — mevcut kanonik ve dosyalar ayn
     assert.equal((await M.kanonikYukle(path.join(a.hedef, 'kanonik.json'))).kancali, true);
   } finally { await fs.remove(a.tmp); }
 });
+
+// ---------------------------------------------------------------------------
+// TESLİM KLASÖRÜ (21.10, tek kanonik): --teslim özet dosyalarıyla doğrulayıp tek komutla doldurur.
+// ---------------------------------------------------------------------------
+const crypto = require('crypto');
+const { teslimDogrula } = require('./motor-kanonik-doldur');
+
+async function teslimKur(tmp, { sha256 = true, md5 = true, bozMd5 = false, listeEksik = false } = {}) {
+  const t = path.join(tmp, 'teslim');
+  await fs.ensureDir(t);
+  const dosyalar = { [M.MOTOR_DOSYA_ADI]: KANCALI, [ESLIK_AD]: ESLIK };
+  for (const [ad, icerik] of Object.entries(dosyalar)) await fs.writeFile(path.join(t, ad), icerik);
+  const satirlar = (algo) => Object.entries(dosyalar)
+    .filter(([ad]) => !(listeEksik && ad === ESLIK_AD))
+    .map(([ad, icerik]) => `${crypto.createHash(algo).update(icerik).digest('hex')}  ${ad}`).join('\n');
+  if (sha256) await fs.writeFile(path.join(t, 'SHA256SUMS'), `${satirlar('sha256')}\n`);
+  if (md5) {
+    const s = satirlar('md5');
+    await fs.writeFile(path.join(t, 'MD5SUMS'), `${bozMd5 ? s.replace(/^./, (c) => (c === '0' ? '1' : '0')) : s}\n`);
+  }
+  return t;
+}
+
+test('--teslim: SHA256SUMS + MD5SUMS tutarsa 43e23 + eşlik tek komutla kanonik olur', async () => {
+  const a = await alan();
+  try {
+    const t = await teslimKur(a.tmp);
+    const g = ana(['--teslim', t, '--hedef', a.hedef, '--surum', '2026.10.21.1']);
+    assert.equal(g.surum, '2026.10.21.1');
+    assert.equal(g.eslik[0].sha12, M.sha12Hesapla(ESLIK));
+    const y = await M.kanonikYukle(path.join(a.hedef, 'kanonik.json'));
+    assert.equal(y.kancali, true);
+    assert.equal(y.sha12, M.sha12Hesapla(KANCALI));
+    assert.equal(g.kaynak, path.join(t, M.MOTOR_DOSYA_ADI), 'kayıt kaynağı teslimdeki dosya yolu');
+  } finally { await fs.remove(a.tmp); }
+});
+
+test('--teslim: bozuk MD5SUMS, eksik SHA256SUMS, listelenmemiş eşlik ve bayrak çakışması REDDEDİLİR; hedefe yazılmaz', async () => {
+  for (const [ad, secenek, beklenen] of [
+    ['md5 tutmuyor', { bozMd5: true }, /MD5SUMS tutmuyor/],
+    ['sha256 yok', { sha256: false }, /SHA256SUMS yok/],
+    ['eşlik listede yok', { listeEksik: true }, /listelenmemiş/],
+  ]) {
+    const a = await alan();
+    try {
+      const t = await teslimKur(a.tmp, secenek);
+      assert.throws(() => ana(['--teslim', t, '--hedef', a.hedef, '--surum', '2026.10.21.1']), beklenen, ad);
+      assert.equal(await fs.pathExists(a.hedef), false, `${ad}: hedefe yazılmadı`);
+    } finally { await fs.remove(a.tmp); }
+  }
+  const a = await alan();
+  try {
+    const t = await teslimKur(a.tmp);
+    assert.throws(() => ana(['--teslim', t, '--kaynak', path.join(t, M.MOTOR_DOSYA_ADI), '--hedef', a.hedef]),
+      /birlikte verilemez/);
+    // dosya teslimden sonra değişti (özet tutmaz)
+    await fs.appendFile(path.join(t, M.MOTOR_DOSYA_ADI), '\n;var x=1;');
+    assert.throws(() => teslimDogrula(t), /SHA256SUMS tutmuyor/);
+    assert.throws(() => teslimDogrula(path.join(a.tmp, 'yok')), /teslim klasörü yok/);
+  } finally { await fs.remove(a.tmp); }
+});

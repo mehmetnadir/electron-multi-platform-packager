@@ -335,13 +335,28 @@ function adayKarar(sha12, kanonik) {
  *   kancali:boolean, eslikDosyalar:Array<{ad:string, sha12:string, boyut:number, dosya:string}>}|null>}
  */
 async function kanonikYukle(kanonikYol = KANONIK_YOLU_VARSAYILAN) {
-  const k = await kanonikOku(kanonikYol);
-  if (!k || !surumParcala(k.surum)) return null;
+  return kanonikDogrulaEsz(kanonikYol);
+}
+
+/**
+ * `kanonikYukle`nin SENKRON çekirdeği — doğrulama kuralı TEK yerde (21.10): `kanonikYukle` (async) ve
+ * `kanonikOzetEsz` (nabız, ProBook, G yayın aracı) bunu çağırır; `arsiv-esle.sh` `MOTOR_JS` bağımlılıksız
+ * eşidir (testle çivili). Şüphede null.
+ */
+function kanonikDogrulaEsz(kanonikYol) {
+  let k;
+  try {
+    k = JSON.parse(fs.readFileSync(kanonikYol, 'utf8'));
+  } catch {
+    return null;
+  }
+  if (!k || typeof k !== 'object' || typeof k.sha12 !== 'string' || k.sha12.length !== 12) return null;
+  if (!surumParcala(k.surum)) return null;
   const dizin = path.dirname(kanonikYol);
   const dosya = path.join(dizin, MOTOR_DOSYA_ADI);
   let icerik;
   try {
-    icerik = await fs.readFile(dosya);
+    icerik = fs.readFileSync(dosya);
   } catch {
     return null;
   }
@@ -356,7 +371,7 @@ async function kanonikYukle(kanonikYol = KANONIK_YOLU_VARSAYILAN) {
       const yol = path.join(dizin, e.ad);
       let b;
       try {
-        b = await fs.readFile(yol);
+        b = fs.readFileSync(yol);
       } catch {
         return null;
       }
@@ -388,22 +403,25 @@ function anaSha12(kopyalar) {
 
 /**
  * `kanonikYukle`'nin SENKRON eşi (2026-09-26, iki Pardus şeridi): ProBook nabzı ve Mac şerit
- * denetçisi olay döngüsünde bunu okur. Aynı ölçüt: json sha12 (12 hane) + geçerli `surum` +
- * yanındaki motor dosyasının sha12'si json'dakiyle aynı ve boş değil. Şüphede null.
- * `tools/probook/arsiv-esle.sh` içindeki `MOTOR_JS` bu fonksiyonun bağımlılıksız eşidir
- * (ProBook'taki eski depo sürümünde de koşsun diye); eşlik testle çivili.
+ * denetçisi olay döngüsünde bunu okur. Ölçüt `kanonikDogrulaEsz` ile AYNI (21.10): json sha12 +
+ * geçerli `surum` + motor dosyasının sha12'si + EŞLİK dosyalarının sha12/boyutu + kancalıysa eşlik
+ * şartı. Şüphede null. `tools/probook/arsiv-esle.sh` içindeki `MOTOR_JS` bu fonksiyonun bağımlılıksız
+ * eşidir (ProBook'taki eski depo sürümünde de koşsun diye); eşlik testle çivili.
  * @param {string} [kanonikYol]
- * @returns {{sha12:string, surum:string}|null}
+ * @returns {{sha12:string, surum:string, eslik?:string[], imza?:string}|null}
+ *   `sha12`/`surum`: eski tüketiciler yalnız bunu okur. Kanonik eşlikliyse `eslik` (eşlik dosyalarının
+ *   sha12'leri) ve `imza` (`sha12+eslikSha12,…`) eklenir; eşleyici ProBook ile `imza ?? sha12` kıyaslar.
  */
 function kanonikOzetEsz(kanonikYol = KANONIK_YOLU_VARSAYILAN) {
   try {
-    const k = JSON.parse(fs.readFileSync(kanonikYol, 'utf8'));
-    if (!k || typeof k.sha12 !== 'string' || k.sha12.length !== 12) return null;
-    if (!surumParcala(k.surum)) return null;
-    const icerik = fs.readFileSync(path.join(path.dirname(kanonikYol), MOTOR_DOSYA_ADI));
-    if (!icerik.length) return null;
-    const sha12 = crypto.createHash('sha256').update(icerik).digest('hex').slice(0, 12);
-    return sha12 === k.sha12 ? { sha12, surum: k.surum } : null;
+    const k = kanonikDogrulaEsz(kanonikYol);
+    if (!k) return null;
+    const sonuc = { sha12: k.sha12, surum: k.surum };
+    if (k.eslikDosyalar.length) {
+      sonuc.eslik = k.eslikDosyalar.map((e) => e.sha12);
+      sonuc.imza = `${k.sha12}+${sonuc.eslik.join(',')}`;
+    }
+    return sonuc;
   } catch {
     return null;
   }
@@ -758,6 +776,7 @@ module.exports = {
   kopyaSurumu,
   degistirmeKarari,
   kanonikYukle,
+  kanonikDogrulaEsz,
   paketJsonaDamgaYaz,
   motorDegistir,
   motorKapisi,
