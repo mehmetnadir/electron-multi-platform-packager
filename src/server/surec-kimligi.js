@@ -65,6 +65,9 @@ const KRITIK_MODULLER = [
   // A1 okuyucu kabuğu: paketleyici 65db3fa'da bayat kalıp Ş1 düzeltmesini taşımadı (06.10).
   'src/packaging/okuyucu-kabugu.js',
   'src/packaging/a1-duzen.js',
+  // motor-surumu.js (inceleme D4, 21.10): kanonik motor + eşlik kararının tek kaynağı (paketleyici,
+  // runner, kanonik-esitle, motor bekçisi). Bayat kopya eski motorla paket üretir.
+  'src/packaging/motor-surumu.js',
 ];
 
 /** sha256'nın ilk 12 hane'si; string olmayan girdi için `null` (asla fırlatmaz). */

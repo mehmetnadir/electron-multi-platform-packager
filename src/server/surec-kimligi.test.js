@@ -206,8 +206,9 @@ test('modulDurumu: bir modül bayatsa diğer sağlam modüller ölçülmeye deva
 //                       aynıyken "bayat" der (canlıda yaşandı).
 //   - surum-kiyas.js  : "bu zip daha yeni mi?" kararı; yanlışı ~1 GB gereksiz indirme.
 // Sayı çivisi KORUNUYOR — sessizce modül düşürülmesi hâlâ bu testi kırar.
-test('modulDurumu: varsayılan liste dokuz kritik modülü kapsar ve dosyalar gerçekten var', () => {
-  assert.strictEqual(KRITIK_MODULLER.length, 9);
+// 2026-10-21 (D4): 9 → 10, motor-surumu.js (kanonik motor kararının tek kaynağı).
+test('modulDurumu: varsayılan liste on kritik modülü kapsar ve dosyalar gerçekten var', () => {
+  assert.strictEqual(KRITIK_MODULLER.length, 10);
   for (const rel of [
     'src/packaging/set-kimligi.js',
     'src/packaging/set-kabuk.js',
@@ -218,6 +219,7 @@ test('modulDurumu: varsayılan liste dokuz kritik modülü kapsar ve dosyalar ge
     'src/packaging/sayfa-webp.js',
     'src/packaging/okuyucu-kabugu.js',
     'src/packaging/a1-duzen.js',
+    'src/packaging/motor-surumu.js',
   ]) {
     assert.ok(KRITIK_MODULLER.includes(rel), `${rel} listede olmalı`);
     assert.ok(fs.existsSync(path.join(__dirname, '..', '..', rel)), `${rel} diskte olmalı`);
