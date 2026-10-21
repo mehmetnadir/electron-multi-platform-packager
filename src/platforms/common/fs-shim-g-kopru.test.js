@@ -287,7 +287,7 @@ test('eski istemci, boş kullanıcı: yeni örtü → yeniden başlat (sh: eski 
     path.join(p.ortuKoku, 'empp-guncelleme.log'), '--user-data-dir=/u', '--no-sandbox'],
   'aynı ikili + eski ana pid + günlük + ana sürecin bayrakları');
   assert.match(shim.GK_BETIK, /kill -0 "\$1"/, 'eski süreç kill -0 ile beklenir');
-  assert.match(shim.GK_BETIK, /-lt 15 \]/, 'tavan 15 sn');
+  assert.match(shim.GK_BETIK, /-lt 60 \]/, 'tavan 60 sn (D1)');
   assert.ok(!/sleep 2; exec/.test(shim.GK_BETIK), 'sabit 2 sn bekleme yok');
   assert.strictEqual(b.sec.detached, true);
   assert.strictEqual(b.sec.cwd, '/', 'AppImage bağlamasını canlı tutmaz');
@@ -748,10 +748,10 @@ test('GK_BETIK (gerçek sh): eski süreç tavanda çıkmazsa yeni süreç BAŞLA
   const b = betikOrtami();
   const eski = oksuzUyku(30);
   try {
-    const r = await betikKos(shim.GK_BETIK.replace('-lt 15 ]', '-lt 2 ]'), [b.ikili, String(eski), b.gunluk, '--x']);
+    const r = await betikKos(shim.GK_BETIK.replace('-lt 60 ]', '-lt 2 ]'), [b.ikili, String(eski), b.gunluk, '--x']);
     assert.strictEqual(r.kod, 3);
     assert.ok(!fs.existsSync(b.calisti), 'ikili çalışmadı');
-    assert.match(fs.readFileSync(b.gunluk, 'utf8'), new RegExp(`\\[empp-g-kopru\\] eski süreç ${eski} 15 sn içinde çıkmadı — yeni süreç başlatılmadı`));
+    assert.match(fs.readFileSync(b.gunluk, 'utf8'), new RegExp(`\\[empp-g-kopru\\] eski süreç ${eski} 60 sn içinde çıkmadı — yeni süreç başlatılmadı`));
   } finally { try { process.kill(eski); } catch (e) { /* çıktıysa sorun değil */ } }
 });
 

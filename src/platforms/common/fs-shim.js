@@ -621,7 +621,7 @@
    * kök yolu girmez (AppImage doğrudan koşuda kök her açılışta değişir: /tmp/.mount_XXXX).
    * localStorage okunamaz / yazılamazsa yeniden başlatma YOK.
    * BAŞLATMA: ikili var ve çalıştırılabilir değilse, ya da süreç başlatılamazsa pencere KAPANMAZ.
-   * Yeni süreç eski ana süreç çıkınca başlar (`kill -0`, en çok 15 sn; çıkmazsa başlamaz).
+   * Yeni süreç eski ana süreç çıkınca başlar (`kill -0`, en çok 60 sn; çıkmazsa başlamaz).
    * ETKİLEŞİM: son etkileşim ve "Sonra" sayfa değişince sıfırlanmaz (localStorage); oynayan
    * video/ses meşgul sayılır.
    * UZAKTAN KAPATMA: imzalı manifestte `kopru: false` → o sürüm için köprü çalışmaz.
@@ -636,7 +636,9 @@
   var GK_GERI_SAYIM_SN = 10;
   var GK_DONUS_MS = 120000;     // dönüş kaydı bu süreden eskiyse yok sayılır
   var GK_HIZ_MS = 600000;       // iki yeniden başlatma arası en az 10 dk (sürümden bağımsız)
-  var GK_BEKLE_TAVAN_SN = 15;   // eski ana süreç en çok bu kadar beklenir; çıkmazsa başlatma yok
+  // Eski ana süreç en çok bu kadar beklenir; çıkmazsa başlatma yok. 60 sn (2. inceleme D1): yavaş
+  // Pardus diskinde LevelDB/önbellek boşaltma 15 sn'yi aşabilir; aşınca yeni süreç hiç açılmıyordu.
+  var GK_BEKLE_TAVAN_SN = 60;
   var GK_DONUS = 'empp-g-donus';
   var GK_YB = 'empp-g-yb';                // son yeniden başlatılan sürüm
   var GK_YB_ZAMAN = 'empp-g-yb-zaman';    // son yeniden başlatma anı (ms)
