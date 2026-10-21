@@ -425,3 +425,57 @@ test('modulDurumu: HİÇBİR izlenen modülde olmayan fonksiyon kaynağı HÂLÂ
     'sebep açıkça bildirilmeli'
   );
 });
+
+// 21.10: okuyucu-kabugu.js, İZLENMEYEN motor-surumu.js'ten `tekEksizAnaAd`'ı yeniden dışa
+// veriyor → 06.10'dan beri taze süreçte bile `bayatMi: true` (13.10'da aynı commit'le bir
+// gereksiz yeniden açılış). Doğrudan require edilen dosya (`module.children`) da aranır.
+const C = 'src/packaging/izlenmeyen.js';
+
+test('modulDurumu: İZLENMEYEN çocuk modülden yeniden dışa vurum BAYAT SAYILMAZ [GERİLEME]', () => {
+  function cocuktaTanimli(x) { return `${x}-c`; }
+  const aMetni = `module.exports = { cocuktaTanimli: require('./izlenmeyen').cocuktaTanimli };`;
+  const cMetni = `${Function.prototype.toString.call(cocuktaTanimli)}\nmodule.exports = { cocuktaTanimli };`;
+  const d = modulDurumu({
+    liste: [A], kok: KOK,
+    cache: { [yol(A)]: { exports: { cocuktaTanimli }, children: [{ filename: yol(C) }] } },
+    baslangic: { [A]: parmakIzi(aMetni) },
+    oku: okuyucu({ [yol(A)]: aMetni, [yol(C)]: cMetni }),
+  });
+  assert.strictEqual(d.bayatMi, false, JSON.stringify(d.bayatSebepleri));
+  assert.deepStrictEqual(d.bayatSebepleri, []);
+});
+
+test('modulDurumu: çocuk modülün diski değiştiyse (bellekteki kaynak artık yok) HÂLÂ bayat', () => {
+  function cocuktaTanimli(x) { return `${x}-eski`; }
+  const aMetni = `module.exports = { cocuktaTanimli: require('./izlenmeyen').cocuktaTanimli };`;
+  const cYeni = 'function cocuktaTanimli(x) { return `${x}-yeni`; }\nmodule.exports = { cocuktaTanimli };';
+  const d = modulDurumu({
+    liste: [A], kok: KOK,
+    cache: { [yol(A)]: { exports: { cocuktaTanimli }, children: [{ filename: yol(C) }] } },
+    baslangic: { [A]: parmakIzi(aMetni) },
+    oku: okuyucu({ [yol(A)]: aMetni, [yol(C)]: cYeni }),
+  });
+  assert.strictEqual(d.bayatMi, true);
+  assert.ok(d.bayatSebepleri.some((s) => s.includes(`${A}: bellekteki fonksiyon kaynağı diskte yok`)));
+});
+
+test('modulDurumu: çocuk dosyası okunamazsa ya da children bozuksa şüphede bayat (çökme yok)', () => {
+  function cocuktaTanimli() { return 0; }
+  const aMetni = 'module.exports = {};';
+  for (const children of [[{ filename: yol(C) }], [null, { filename: 42 }], 'bozuk', undefined]) {
+    const d = modulDurumu({
+      liste: [A], kok: KOK,
+      cache: { [yol(A)]: { exports: { cocuktaTanimli }, children } },
+      baslangic: { [A]: parmakIzi(aMetni) },
+      oku: okuyucu({ [yol(A)]: aMetni }),
+    });
+    assert.strictEqual(d.bayatMi, true, String(children));
+  }
+});
+
+test('modulDurumu: GERÇEK kritik modüller taze süreçte bayat DEĞİL (okuyucu-kabugu yeniden dışa vurumu)', () => {
+  const kok = path.join(__dirname, '..', '..');
+  for (const rel of KRITIK_MODULLER) require(path.join(kok, rel));
+  const d = modulDurumu({ baslangic: anlikGoruntu() });
+  assert.strictEqual(d.bayatMi, false, JSON.stringify(d.bayatSebepleri));
+});
