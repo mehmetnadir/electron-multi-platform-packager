@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Merkezi motor bekçisi (21.10): saatte bir tur. Kurulum:
+     cp tools/mac/com.empp.motor-bekcisi.plist ~/Library/LaunchAgents/ &&
+     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.empp.motor-bekcisi.plist
+     Kuru kip için EnvironmentVariables'a MB_UYGULA=0 ekle. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.empp.motor-bekcisi</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>-lc</string>
+    <string>"$HOME/01dev/electron-multi-platform-packager/tools/mac/motor-bekcisi.sh" &gt;&gt; "$HOME/.empp-agent/motor-bekcisi.log" 2&gt;&amp;1</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>StartInterval</key>
+  <integer>3600</integer>
+  <key>RunAtLoad</key>
+  <true/>
+</dict>
+</plist>
