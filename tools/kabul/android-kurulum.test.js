@@ -63,9 +63,12 @@ function sahteSdk(senaryo) {
   return { kok, kanit, geriAl, cagrilar };
 }
 
+// Yük SAHTE (0): gerçek makine yükü çekirdek×12'yi aşınca ön kapı 600 sn bekliyor ve sahte adb hiç
+// çağrılmıyordu (21.10 ölçüm: 1 dk yük 123–143 > eşik 120 → iki test 600 sn zaman aşımı); karar anındaki
+// yük örneği de sınıflandırmaya ek sebep yazıyordu. Bu testler adb katmanını ölçer, yükü değil.
 const kabul = (s) => A.cihazKabulu({
   apk: path.join(s.kok, 'artifact.apk'), kanit: s.kanit, beklenenKart: 0, setMi: false,
-  mevcutSeri: 'emulator-5999', menuBekleSn: 1,
+  mevcutSeri: 'emulator-5999', menuBekleSn: 1, yukOlc: () => [0, 0, 0],
 });
 
 test('kurulumSebebi: stdout + stderr birlikte, çıkış kodu başta, baş 300 + son 100 karakter', () => {
