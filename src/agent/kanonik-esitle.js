@@ -13,6 +13,13 @@
  * Kaynak: G kanalının 72378 (LL2) kabuğu — G otomatik yayını kanonik motoru oraya koyar (ölçüldü:
  * 85504b3ce229 / 0b00044521d8 = Mac merkez kanoniği). `EMPP_WIN_KANONIK_TABAN` ile değişir.
  * Açma: `EMPP_WIN_KANONIK_ESITLE=1` (kasa `ortam.ps1`). Kapalıyken hiçbir şey yapmaz.
+ *
+ * GÜVEN (inceleme E2): CDN'e yazabilen biri motoru değiştirirse bütün Windows paketlerine kod
+ * girer. İndirilen motor + eşlik İMZALI G manifestiyle doğrulanır: `<kök>/manifest.json` +
+ * `manifest.json.sig` (kök = taban'dan `/dosya/<kitap>` çıkarılmış, …/set/<id>), ed25519 açık
+ * anahtar `EMPP_GUNCELLEME_ACIK_ANAHTAR` (G istemcisiyle aynı). Manifest seti tabanla aynı,
+ * `kabuk[]`teki `<kitap>/<motor>` ve `<kitap>/<eşlik>` sha256'ları indirilen baytlarla eşit
+ * olmalı. Biri tutmazsa `dogrulanamadi` (üretim durur); doldur çağrılmaz.
  */
 const fs = require('fs');
 const os = require('os');
@@ -20,6 +27,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
 const M = require('../packaging/motor-surumu');
+const kg = require('../runtime/kitap-guncelleyici');
 
 const VARSAYILAN_TABAN = 'https://cdn.ydspublishing.com/guncelleme/set/72378/dosya/book1';
 const ESLIK_AD = M.ESLIK_AD_VARSAYILAN; // tek kaynak: motor-surumu.js (D2)
@@ -30,7 +38,41 @@ function ayarlar(env = process.env) {
     acik: env.EMPP_WIN_KANONIK_ESITLE === '1',
     taban: String(env.EMPP_WIN_KANONIK_TABAN || VARSAYILAN_TABAN).replace(/\/+$/, ''),
     kanonikYol: env.EMPP_MOTOR_KANONIK || M.KANONIK_YOLU_VARSAYILAN,
+    acikAnahtar: String(env.EMPP_GUNCELLEME_ACIK_ANAHTAR || '').trim(),
   };
+}
+
+/** Taban `https://…/set/<id>/dosya/<kitap>` → { kok, setKimligi, kitap }; biçim dışı → null. SAF. */
+function tabanCoz(taban) {
+  const m = /^(https:\/\/[^?#]+\/set\/([^/?#]+))\/dosya\/([^/?#]+)$/.exec(String(taban || ''));
+  return m ? { kok: m[1], setKimligi: m[2], kitap: m[3] } : null;
+}
+
+const sha256 = (b) => crypto.createHash('sha256').update(b).digest('hex');
+
+/**
+ * İmzalı manifest + kabuk sha256 kıyası. SAF (ağsız).
+ * @returns {{tamam: true, manifest: object} | {tamam: false, sebep: string}}
+ */
+function manifestDogrula({ manHam, imza, acikAnahtar, setKimligi, kitap, motor, eslik }) {
+  const red = (sebep) => ({ tamam: false, sebep });
+  if (!acikAnahtar) return red('açık anahtar yok (EMPP_GUNCELLEME_ACIK_ANAHTAR)');
+  if (!kg.manifestImzasiGecerliMi(manHam, String(imza || ''), acikAnahtar)) return red('manifest imzası geçersiz');
+  let man;
+  try { man = JSON.parse(Buffer.from(manHam).toString('utf8')); } catch (e) { return red('manifest JSON değil'); }
+  if (!man || String(man.setKimligi) !== String(setKimligi)) {
+    return red(`manifest seti ${man && man.setKimligi} ≠ taban seti ${setKimligi}`);
+  }
+  const kabuk = Array.isArray(man.kabuk) ? man.kabuk : [];
+  for (const [ad, buf] of [[M.MOTOR_DOSYA_ADI, motor], [ESLIK_AD, eslik]]) {
+    const yol = `${kitap}/${ad}`;
+    const e = kabuk.find((k) => k && k.yol === yol);
+    if (!e) return red(`imzalı manifestte ${yol} yok`);
+    if (String(e.sha256) !== sha256(buf)) {
+      return red(`${yol} sha256 ${sha256(buf).slice(0, 12)} ≠ imzalı manifest ${String(e.sha256).slice(0, 12)}`);
+    }
+  }
+  return { tamam: true, manifest: man };
 }
 
 const sha12 = (b) => crypto.createHash('sha256').update(b).digest('hex').slice(0, 12);
@@ -71,11 +113,17 @@ function esitMi(yerel, motorSha, eslikSha) {
 async function esitle({ ayar = ayarlar(), getir = varsayilanGetir, doldur = varsayilanDoldur,
   simdi = () => new Date(), log = () => {} } = {}) {
   if (!ayar.acik) return { durum: 'kapali' };
+  const tc = tabanCoz(ayar.taban);
+  if (!tc) return { durum: 'dogrulanamadi', sebep: `taban …/set/<id>/dosya/<kitap> biçiminde değil: ${ayar.taban}` };
   const motorUrl = `${ayar.taban}/${M.MOTOR_DOSYA_ADI}`;
   const eslikUrl = `${ayar.taban}/${ESLIK_AD}`;
+  let manHam;
+  let imza;
   let motor;
   let eslik;
   try {
+    manHam = await getir(`${tc.kok}/manifest.json`);
+    imza = (await getir(`${tc.kok}/manifest.json.sig`)).toString('utf8');
     motor = await getir(motorUrl);
     eslik = await getir(eslikUrl);
   } catch (e) {
@@ -84,6 +132,9 @@ async function esitle({ ayar = ayarlar(), getir = varsayilanGetir, doldur = vars
   if (!motor || !motor.length || !eslik || !eslik.length) {
     return { durum: 'dogrulanamadi', sebep: 'CDN boş dosya döndü' };
   }
+  const md = manifestDogrula({ manHam, imza, acikAnahtar: ayar.acikAnahtar, setKimligi: tc.setKimligi,
+    kitap: tc.kitap, motor, eslik });
+  if (!md.tamam) return { durum: 'dogrulanamadi', sebep: `imzalı manifest: ${md.sebep}` };
   const ms = sha12(motor);
   const es = sha12(eslik);
   if (esitMi(M.kanonikDogrulaEsz(ayar.kanonikYol), ms, es)) return { durum: 'guncel', sha12: ms };
@@ -117,4 +168,4 @@ async function esitle({ ayar = ayarlar(), getir = varsayilanGetir, doldur = vars
   return { durum: 'esitlendi', sha12: ms, surum };
 }
 
-module.exports = { VARSAYILAN_TABAN, ESLIK_AD, ayarlar, esitMi, esitle };
+module.exports = { VARSAYILAN_TABAN, ESLIK_AD, ayarlar, tabanCoz, manifestDogrula, esitMi, esitle };

@@ -14,7 +14,23 @@ const MOTOR = Buffer.from('/* motor */ var x = 1; /* kanca: 2b111a3aee86ed32e95a
 const ESLIK = Buffer.from('/* eşlik */ var y = 2;\n');
 const ESKI_MOTOR = Buffer.from('/* eski motor 2026.9.12 */ var x = 0;\n');
 const sha12 = (b) => crypto.createHash('sha256').update(b).digest('hex').slice(0, 12);
-const TABAN = 'https://cdn.example.invalid/set/72378/dosya/book1';
+const sha256 = (b) => crypto.createHash('sha256').update(b).digest('hex');
+const KOK = 'https://cdn.example.invalid/set/72378';
+const TABAN = `${KOK}/dosya/book1`;
+// İmzalı G manifesti (E2): test anahtar çifti; açık anahtar G istemcisiyle aynı biçim (spki der b64).
+const { publicKey: ACIK, privateKey: OZEL } = crypto.generateKeyPairSync('ed25519');
+const ACIK_B64 = ACIK.export({ type: 'spki', format: 'der' }).toString('base64');
+/** `<kök>/manifest.json` + `.sig` (CDN haritası parçası). */
+function manifestKur({ motor = MOTOR, eslik = ESLIK, set = '72378', ozel = OZEL, surum = '2.0.20',
+  onceki = '2.0.19', uretim = '2026-10-21T09:29:39.522Z', kabuk = null } = {}) {
+  const man = { sema: 1, kanal: 'G', setKimligi: set, surum, onceki, uretim, kitaplar: [],
+    kabuk: kabuk || [
+      { yol: `book1/${K.ESLIK_AD}`, sha256: sha256(eslik), boyut: eslik.length },
+      { yol: 'book1/43e23fce2b7009474555a77.js', sha256: sha256(motor), boyut: motor.length },
+    ] };
+  const ham = Buffer.from(JSON.stringify(man));
+  return { [`${KOK}/manifest.json`]: ham, [`${KOK}/manifest.json.sig`]: Buffer.from(crypto.sign(null, ham, ozel).toString('base64')) };
+}
 
 /** Hedef dizine doğrulanabilir kanonik yazar (doldur'un sahte eşi). */
 function kanonikYaz(d, motor, eslik, surum, onceki = {}) {
@@ -30,20 +46,26 @@ function kanonikYaz(d, motor, eslik, surum, onceki = {}) {
 function ortam({ eski = true } = {}) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'kanonik-esitle-'));
   if (eski) kanonikYaz(d, ESKI_MOTOR, null, '2026.9.12');
-  return { d, ayar: { acik: true, taban: TABAN, kanonikYol: path.join(d, 'kanonik.json') } };
+  return { d, ayar: { acik: true, taban: TABAN, kanonikYol: path.join(d, 'kanonik.json'), acikAnahtar: ACIK_B64 } };
 }
 
 const cdn = (harita) => async (url) => {
   if (!Object.prototype.hasOwnProperty.call(harita, url)) throw new Error(`HTTP 404 ${url}`);
   return harita[url];
 };
-const CDN = { [`${TABAN}/43e23fce2b7009474555a77.js`]: MOTOR, [`${TABAN}/${K.ESLIK_AD}`]: ESLIK };
+const CDN = { [`${TABAN}/43e23fce2b7009474555a77.js`]: MOTOR, [`${TABAN}/${K.ESLIK_AD}`]: ESLIK, ...manifestKur() };
 
 test('ayarlar: varsayılan KAPALI; EMPP_WIN_KANONIK_ESITLE=1 açar; taban LL2 G kabuğu', () => {
   assert.equal(K.ayarlar({}).acik, false);
   assert.equal(K.ayarlar({ EMPP_WIN_KANONIK_ESITLE: '1' }).acik, true);
   assert.equal(K.ayarlar({}).taban, 'https://cdn.ydspublishing.com/guncelleme/set/72378/dosya/book1');
   assert.equal(K.ayarlar({ EMPP_WIN_KANONIK_TABAN: 'https://x.invalid/b/' }).taban, 'https://x.invalid/b');
+  assert.equal(K.ayarlar({ EMPP_GUNCELLEME_ACIK_ANAHTAR: ' MCow= ' }).acikAnahtar, 'MCow=');
+  assert.deepEqual(K.tabanCoz(K.ayarlar({}).taban),
+    { kok: 'https://cdn.ydspublishing.com/guncelleme/set/72378', setKimligi: '72378', kitap: 'book1' });
+  for (const t of ['http://x.invalid/set/1/dosya/book1', 'https://x.invalid/set/1/book1', 'https://x.invalid/b']) {
+    assert.equal(K.tabanCoz(t), null, t);
+  }
 });
 
 test('D2: eşlik adı tek kaynaktan (motor-surumu.js ESLIK_AD_VARSAYILAN)', () => {
@@ -61,6 +83,48 @@ test('CDN erişilemez → "dogrulanamadi", doldur ÇAĞRILMAZ (eski motorla üre
   const r = await K.esitle({ ayar: o.ayar, getir: cdn({}), doldur: () => assert.fail('doldur') });
   assert.equal(r.durum, 'dogrulanamadi');
   assert.match(r.sebep, /CDN'e ulaşılamadı: HTTP 404/);
+});
+
+// ---- E2 (GÜVENLİK): CDN'e yazabilen saldırgan Windows paketlerine kod sokamaz ----
+const SALDIRGAN = Buffer.from('/* KOTU motor */ var x = 666; /* kanca: 2b111a3aee86ed32e95ac48.js */\n');
+for (const [ad, harita, beklenen] of [
+  ['motor değiştirildi, manifest dokunulmadı', { ...CDN, [`${TABAN}/43e23fce2b7009474555a77.js`]: SALDIRGAN },
+    /imzalı manifest: book1\/43e23fce2b7009474555a77\.js sha256 .* ≠ imzalı manifest/],
+  ['eşlik değiştirildi', { ...CDN, [`${TABAN}/${K.ESLIK_AD}`]: Buffer.from('/* KOTU eşlik */\n') },
+    /book1\/2b111a3aee86ed32e95ac48\.js sha256 .* ≠ imzalı manifest/],
+  ['motor + manifest değiştirildi, başka anahtarla imzalı', { ...CDN, [`${TABAN}/43e23fce2b7009474555a77.js`]: SALDIRGAN,
+    ...manifestKur({ motor: SALDIRGAN, ozel: crypto.generateKeyPairSync('ed25519').privateKey }) }, /manifest imzası geçersiz/],
+  ['manifest gövdesi değişti, eski imza', { ...CDN, [`${KOK}/manifest.json`]: Buffer.from(String(CDN[`${KOK}/manifest.json`]).replace('2.0.20', '2.0.99')) },
+    /manifest imzası geçersiz/],
+  ['başka setin imzalı manifesti', { ...CDN, ...manifestKur({ set: '99999' }) }, /manifest seti 99999 ≠ taban seti 72378/],
+  ['manifestte eşlik satırı yok', { ...CDN, ...manifestKur({ kabuk: [{ yol: 'book1/43e23fce2b7009474555a77.js', sha256: sha256(MOTOR) }] }) },
+    /imzalı manifestte book1\/2b111a3aee86ed32e95ac48\.js yok/],
+  ['imza dosyası yok', Object.fromEntries(Object.entries(CDN).filter(([u]) => !u.endsWith('.sig'))), /CDN'e ulaşılamadı: HTTP 404 .*manifest\.json\.sig/],
+]) {
+  test(`E2: ${ad} → "dogrulanamadi", doldur ÇAĞRILMAZ [GÜVENLİK]`, async () => {
+    const o = ortam();
+    const r = await K.esitle({ ayar: o.ayar, getir: cdn(harita), doldur: () => assert.fail('doldur') });
+    assert.equal(r.durum, 'dogrulanamadi');
+    assert.match(r.sebep, beklenen);
+  });
+}
+
+test('E2: açık anahtar yoksa doğrulanamadi (imzasız kabul yok); taban biçim dışıysa ağa çıkılmaz', async () => {
+  const o = ortam();
+  const r = await K.esitle({ ayar: { ...o.ayar, acikAnahtar: '' }, getir: cdn(CDN), doldur: () => assert.fail('doldur') });
+  assert.equal(r.durum, 'dogrulanamadi');
+  assert.match(r.sebep, /açık anahtar yok/);
+  const r2 = await K.esitle({ ayar: { ...o.ayar, taban: 'https://x.invalid/b' }, getir: () => assert.fail('ağ'), doldur: () => assert.fail('doldur') });
+  assert.equal(r2.durum, 'dogrulanamadi');
+  assert.match(r2.sebep, /biçiminde değil/);
+});
+
+test('E2: yerel kanonik indirilenle aynı olsa da manifest imzası tutmazsa "guncel" DEĞİL', async () => {
+  const o = ortam({ eski: false });
+  kanonikYaz(o.d, MOTOR, ESLIK, '2026.10.21.3');
+  const r = await K.esitle({ ayar: o.ayar, getir: cdn({ ...CDN, ...manifestKur({ ozel: crypto.generateKeyPairSync('ed25519').privateKey }) }),
+    doldur: () => assert.fail('doldur') });
+  assert.equal(r.durum, 'dogrulanamadi');
 });
 
 test('yerel kanonik CDN çiftiyle aynı → "guncel", doldur çağrılmaz', async () => {
