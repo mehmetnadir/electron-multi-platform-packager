@@ -124,6 +124,16 @@ test('calistir: DB okunamazsa çıkış 2, yazım yok', () => {
   assert.match(r.sonuc.hata, /DB okunamadı: ssh: timeout/);
 });
 
+test('O2: --uygula yazımı atarsa çıkış 2 + kaç cümle yazıldığı (yakalanmamış istisna yok)', () => {
+  const k = sahteKanonik();
+  const satir = tsv([['10', '72378', 'windows', ESKI, 'guncel'], ['11', '45550', 'mac', k.sha12, 'eski']]);
+  let n = 0;
+  const sql = (q) => { if (!q.startsWith('UPDATE')) return satir; if (++n === 2) throw new Error('ERROR 2013: Lost connection\nayrıntı'); return ''; };
+  const r = B.calistir(['--uygula'], { env: { EMPP_MOTOR_KANONIK: k.yol }, sql });
+  assert.equal(r.cikis, 2);
+  assert.equal(r.sonuc.hata, 'DB yazılamadı (1/2 cümle yazıldı): ERROR 2013: Lost connection');
+});
+
 const ALARM = path.join(process.env.HOME || '', '.empp-agent', 'alarm-bildir.sh');
 test('motor-bekcisi.sh: eski satır → UPDATE + ntfy "bekci" bildirimi', { skip: !fs.existsSync(ALARM) }, () => {
   const k = sahteKanonik();
@@ -146,6 +156,27 @@ process.stdout.write(${JSON.stringify(tsv([['10', '72378', 'windows', ESKI, 'gun
   const b = fs.readFileSync(bildirLog, 'utf8');
   assert.match(b, /^bekci\|/m);
   assert.match(b, new RegExp(`windows: 1 paket eski motor \\(${ESKI}`));
+});
+
+test('O2: motor-bekcisi.sh: DB yazımı düşerse RC=2 + ntfy "bekci" alarmı', { skip: !fs.existsSync(ALARM) }, () => {
+  const k = sahteKanonik();
+  const d = k.d;
+  const bildirLog = path.join(d, 'bildir.log');
+  fs.writeFileSync(path.join(d, 'sahte-sql.js'), `const q=process.argv[2];
+if(q.startsWith('UPDATE')){process.stderr.write('ERROR 1205: Lock wait timeout');process.exit(1)}
+process.stdout.write(${JSON.stringify(tsv([['10', '72378', 'windows', ESKI, 'guncel']]))});`);
+  fs.writeFileSync(path.join(d, 'bildir'), `#!/bin/bash\nprintf '%s|' "$@" >> ${JSON.stringify(bildirLog)}\necho >> ${JSON.stringify(bildirLog)}\n`);
+  fs.chmodSync(path.join(d, 'bildir'), 0o755);
+  const r = spawnSync('bash', [path.join(KOK, 'tools/mac/motor-bekcisi.sh')], {
+    encoding: 'utf8', timeout: 60000,
+    env: { ...process.env, MB_REPO: KOK, MB_NODE: process.execPath, EMPP_MOTOR_KANONIK: k.yol,
+      MOTOR_BEKCI_SQL: `${process.execPath} ${path.join(d, 'sahte-sql.js')}`,
+      ALARM_KOK: path.join(d, 'alarm'), ALARM_KOMUT: path.join(d, 'bildir'), ALARM_BILDIR: ALARM },
+  });
+  assert.equal(r.status, 2, r.stderr);
+  const b = fs.readFileSync(bildirLog, 'utf8');
+  assert.match(b, /^bekci\|/m);
+  assert.match(b, /motor bekçisi ölçemedi\/yazamadı: DB yazılamadı \(0\/1 cümle yazıldı\): ERROR 1205: Lock wait timeout/);
 });
 
 test('motor-bekcisi.sh: MB_UYGULA=0 → DB\'ye yazmaz', { skip: !fs.existsSync(ALARM) }, () => {

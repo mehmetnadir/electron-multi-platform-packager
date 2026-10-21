@@ -19,7 +19,7 @@
  *   --uygula  değişen satırlara UPDATE (yoksa yalnız rapor — kuru)
  * Ortam: EMPP_MOTOR_KANONIK (merkez kanonik.json) · MOTOR_BEKCI_SQL (SQL koşucusu; varsayılan
  *   `ssh srv21 pipeline-sql`, sorgu stdin'den değil tek argümandan; çıktı TSV, ilk satır başlık).
- * Çıkış: 0 eski yok · 1 eski var · 2 ölçülemedi (kanonik/DB). Silme yok.
+ * Çıkış: 0 eski yok · 1 eski var · 2 ölçülemedi ya da yazılamadı (kanonik/DB). Silme yok.
  */
 const { execFileSync } = require('child_process');
 const M = require('../../src/packaging/motor-surumu');
@@ -90,6 +90,12 @@ function guncellemeSql(guncelle) {
   return out;
 }
 
+/** Hata → tek satır: koşucunun stderr'i varsa o ("Command failed: …" + bütün SQL değil). */
+function hataSatiri(e) {
+  const err = e && e.stderr ? String(e.stderr).trim() : '';
+  return String(err || (e && e.message) || e).split('\n')[0];
+}
+
 function sqlKos(sorgu, env = process.env) {
   const k = (env.MOTOR_BEKCI_SQL || 'ssh -o BatchMode=yes -o ConnectTimeout=15 srv21 pipeline-sql')
     .split(' ').filter(Boolean);
@@ -105,11 +111,20 @@ function calistir(argv, { env = process.env, sql = sqlKos } = {}) {
   try {
     satirlar = tsvAyristir(sql(OKU_SQL, env));
   } catch (e) {
-    return { cikis: 2, sonuc: { hata: `DB okunamadı: ${String(e.message || e).split('\n')[0]}` } };
+    return { cikis: 2, sonuc: { hata: `DB okunamadı: ${hataSatiri(e)}` } };
   }
   const { guncelle, ozet } = kararVer(satirlar, kanonik.sha12);
   const cumleler = guncellemeSql(guncelle);
-  if (uygula) for (const c of cumleler) sql(c, env);
+  // Yazım hatası = ölçüm hatası (O2): çıkış 2, sarmalayıcının RC=2 dalı alarm verir.
+  let yazilan = 0;
+  if (uygula) {
+    try {
+      for (const c of cumleler) { sql(c, env); yazilan++; }
+    } catch (e) {
+      return { cikis: 2, sonuc: { hata: `DB yazılamadı (${yazilan}/${cumleler.length} cümle yazıldı): `
+        + hataSatiri(e), merkez: { sha12: kanonik.sha12, surum: kanonik.surum } } };
+    }
+  }
   const eskiToplam = Object.values(ozet).reduce((t, o) => t + o.eski, 0);
   return {
     cikis: eskiToplam > 0 ? 1 : 0,

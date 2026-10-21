@@ -4,7 +4,7 @@
 # yalnız durum değişimi, 24 sa soğuma, tek özet). Silme yok.
 # Ortam: MB_REPO (paketleyici deposu) · MB_UYGULA=0 → kuru (DB'ye yazmaz) · ALARM_BILDIR (alarm
 #   katmanı yolu) · motor-bekcisi.js'in ortamı (EMPP_MOTOR_KANONIK, MOTOR_BEKCI_SQL).
-# Çıkış: motor-bekcisi.js'in çıkışı (0 eski yok · 1 eski var · 2 ölçülemedi).
+# Çıkış: motor-bekcisi.js'in çıkışı (0 eski yok · 1 eski var · 2 ölçülemedi ya da DB'ye yazılamadı).
 set -u
 REPO="${MB_REPO:-$HOME/01dev/electron-multi-platform-packager}"
 NODE="${MB_NODE:-node}"
@@ -16,7 +16,7 @@ RC=$?
 alarm_baslat "motor-bekcisi"
 if [ "$RC" -eq 2 ]; then
   H=$(printf '%s' "$J" | "$NODE" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).hata||"")}catch(e){console.log("çıktı okunamadı")}})')
-  alarm_ekle "motor:olcum" "motor bekçisi ölçemedi: ${H:-sebep yok}" "merkez kanonik.json ve srv21 pipeline-sql erişimini denetle"
+  alarm_ekle "motor:olcum" "motor bekçisi ölçemedi/yazamadı: ${H:-sebep yok}" "merkez kanonik.json ve srv21 pipeline-sql erişimini denetle"
 elif [ "$RC" -eq 1 ]; then
   while IFS="$(printf '\t')" read -r P N SHA ORN MERKEZ; do
     [ -n "$P" ] || continue
