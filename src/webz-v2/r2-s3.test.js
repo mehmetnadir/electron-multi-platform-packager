@@ -3,7 +3,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('crypto');
-const { s3Kodla, yazmaAnahtariGecerli, imzala, listeCoz, istemci } = require('./r2-s3');
+const {
+  s3Kodla, yazmaAnahtariGecerli, imzala, listeCoz, istemci, istekSuresi, yenidenDenenir,
+} = require('./r2-s3');
 
 // AWS belgesindeki SigV4 örnek kimliği (gizli değil, herkese açık test vektörü).
 const AWS = { accessKeyId: 'AKIAIOSFODNN7EXAMPLE', secretAccessKey: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY' };
@@ -104,11 +106,13 @@ test('kopyala: x-amz-copy-source kodlu; 200 içindeki <Error> hata sayılır', a
 });
 
 test('al/bak: 404 → null, diğer hata fırlatılır', async () => {
-  const s = sahteFetch([{ status: 404 }, { status: 404 }, { status: 500 }]);
-  const r2 = istemci({ kimlik: KIMLIK, fetchFn: s.fn });
+  // 5xx yeniden denenir (21.10); üç denemede de 500 → hata. 404 yeniden denenmez.
+  const s = sahteFetch([{ status: 404 }, { status: 404 }, { status: 500 }, { status: 500 }, { status: 500 }]);
+  const r2 = istemci({ kimlik: KIMLIK, fetchFn: s.fn, bekle: async () => {} });
   assert.equal(await r2.al('webz/yok'), null);
   assert.equal(await r2.bak('webz/yok'), null);
   await assert.rejects(r2.al('webz/x'), /HTTP 500/);
+  assert.equal(s.istekler.length, 5);
 });
 
 test('listele: sayfaları devam jetonuyla birleştirir', async () => {
@@ -121,4 +125,61 @@ test('listele: sayfaları devam jetonuyla birleştirir', async () => {
   assert.deepEqual(l.nesneler.map((n) => n.anahtar), ['webz/a', 'webz/b']);
   assert.equal(new URL(s.istekler[1].url).searchParams.get('continuation-token'), 'T2');
   assert.equal(new URL(s.istekler[0].url).searchParams.get('list-type'), '2');
+});
+
+// ─── Zaman aşımı + yeniden deneme (21.10: _surum.json PUT'u ~106 sn asılı kaldı) ────────────
+
+function siraliFetch(adimlar) {
+  const istekler = [];
+  const fn = async (url, init) => {
+    istekler.push({ url, ...init });
+    const a = adimlar.shift() || { status: 200 };
+    if (a.hata) throw a.hata;
+    return new Response(a.body ?? '', { status: a.status, headers: a.headers || {} });
+  };
+  return { fn, istekler };
+}
+const zamanAsimi = () => Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
+
+test('istekSuresi: küçük istek 20 sn, büyük gövde MB başına 2 sn ek', () => {
+  assert.equal(istekSuresi(0), 20000);
+  assert.equal(istekSuresi(3000), 22000);
+  assert.equal(istekSuresi(7 * 1024 * 1024), 34000);
+  assert.equal(istekSuresi(0, { tabanMs: 5000 }), 5000);
+});
+
+test('yenidenDenenir: ağ/zaman aşımı, 429, 5xx evet; 4xx hayır', () => {
+  assert.equal(yenidenDenenir({ hata: zamanAsimi() }), true);
+  for (const d of [429, 500, 502, 503, 504]) assert.equal(yenidenDenenir({ durum: d }), true, String(d));
+  for (const d of [200, 400, 403, 404]) assert.equal(yenidenDenenir({ durum: d }), false, String(d));
+});
+
+test('PUT zaman aşımında yeniden denenir, ikinci denemede biter; imza tazelenir', async () => {
+  const m = crypto.createHash('md5').update('{}').digest('hex');
+  const s = siraliFetch([{ hata: zamanAsimi() }, { status: 200, headers: { etag: `"${m}"` } }]);
+  const bekleme = [];
+  const r2 = istemci({ kimlik: KIMLIK, fetchFn: s.fn, bekle: async (ms) => { bekleme.push(ms); } });
+  assert.equal(await r2.koy('webz/yds/1/1-1/_surum.json', Buffer.from('{}')), m);
+  assert.equal(s.istekler.length, 2);
+  assert.deepEqual(bekleme, [1000]);
+  assert.ok(s.istekler.every((i) => i.body && i.body.toString() === '{}'), 'gövde her denemede gider');
+});
+
+test('5xx üç kez: son yanıt döner (çağıran hatayı yazar); 4xx yeniden denenmez', async () => {
+  const s = siraliFetch([{ status: 503 }, { status: 502 }, { status: 500, body: 'iç hata' }]);
+  const r2 = istemci({ kimlik: KIMLIK, fetchFn: s.fn, bekle: async () => {} });
+  await assert.rejects(r2.koy('webz/yds/1/1-1/a.png', Buffer.from('x')), /HTTP 500/);
+  assert.equal(s.istekler.length, 3);
+  const s4 = siraliFetch([{ status: 403, body: 'yok' }]);
+  const r24 = istemci({ kimlik: KIMLIK, fetchFn: s4.fn, bekle: async () => {} });
+  await assert.rejects(r24.koy('webz/yds/1/1-1/a.png', Buffer.from('x')), /HTTP 403/);
+  assert.equal(s4.istekler.length, 1);
+});
+
+test('üç zaman aşımı: son hata fırlar; istek başına süre gövde boyutundan', async () => {
+  const s = siraliFetch([{ hata: zamanAsimi() }, { hata: zamanAsimi() }, { hata: zamanAsimi() }]);
+  const r2 = istemci({ kimlik: KIMLIK, fetchFn: s.fn, bekle: async () => {} });
+  await assert.rejects(r2.al('webz/yds/1/1-1/a.png'), /timeout/);
+  assert.equal(s.istekler.length, 3);
+  assert.ok(s.istekler.every((i) => i.signal instanceof AbortSignal));
 });

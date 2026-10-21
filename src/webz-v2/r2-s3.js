@@ -107,20 +107,52 @@ function listeCoz(xml) {
   return { nesneler, devam: kesik && devam ? xmlCoz(devam) : null, onekler };
 }
 
+/**
+ * İstek başına zaman aşımı (ms): taban + gövde boyutu payı (MB başına `mbMs`). SAF.
+ * 21.10 72378-30 ölçümü: son `_surum.json` PUT'u (birkaç KB) ~106 sn asılı kaldı; eski tek
+ * 120 sn zaman aşımı yeniden denemeye fırsat bırakmıyordu. Küçük istek 20 sn'de kesilir, büyük
+ * gövde (sayfa PNG'si, ses) boyutuyla orantılı süre alır.
+ */
+function istekSuresi(bayt, { tabanMs = 20000, mbMs = 2000 } = {}) {
+  return tabanMs + Math.ceil((bayt || 0) / (1024 * 1024)) * mbMs;
+}
+
+/** Yeniden denenecek mi? Ağ hatası / zaman aşımı / 429 / 5xx evet; diğer 4xx hayır. SAF. */
+function yenidenDenenir({ hata, durum }) {
+  if (hata) return true;
+  return durum === 429 || (durum >= 500 && durum <= 599);
+}
+
 /** İstemci. `fetchFn` testte enjekte edilir. */
-function istemci({ kimlik = kimlikOku(), fetchFn = (u, i) => fetch(u, i), zamanAsimiMs = 120000 } = {}) {
+function istemci({
+  kimlik = kimlikOku(), fetchFn = (u, i) => fetch(u, i), tabanMs = 20000, deneme = 3,
+  bekle = (ms) => new Promise((r) => setTimeout(r, ms)), log = () => {},
+} = {}) {
   const taban = `${kimlik.endpoint.replace(/\/$/, '')}/${kimlik.bucket}`;
   const nesneUrl = (anahtar) => `${taban}/${s3Kodla(anahtar)}`;
 
+  // PUT/COPY/GET/HEAD/LIST aynı anahtara aynı içerikle tekrarlanabilir (eşgüçlü): yeniden deneme
+  // güvenli. Gövde Buffer'dır (akış değil), her denemede yeniden gönderilir. İmza her denemede
+  // yeniden hesaplanır (x-amz-date taze).
   async function istek(yontem, url, { basliklar = {}, govde } = {}) {
     const govdeSha = govde ? 'UNSIGNED-PAYLOAD' : BOS_GOVDE_SHA;
-    const imzali = imzala({ yontem, url, basliklar, govdeSha, kimlik });
-    return fetchFn(url, {
-      method: yontem,
-      headers: imzali,
-      body: govde,
-      signal: AbortSignal.timeout(zamanAsimiMs),
-    });
+    const sure = istekSuresi(govde ? govde.length : 0, { tabanMs });
+    let son = null;
+    for (let i = 1; i <= deneme; i++) {
+      const imzali = imzala({ yontem, url, basliklar, govdeSha, kimlik });
+      try {
+        const r = await fetchFn(url, { method: yontem, headers: imzali, body: govde, signal: AbortSignal.timeout(sure) });
+        if (i === deneme || !yenidenDenenir({ durum: r.status })) return r;
+        son = `HTTP ${r.status}`;
+        try { await r.arrayBuffer(); } catch { /* gövde zaten kapalı */ }
+      } catch (e) {
+        if (i === deneme) throw e;
+        son = e && e.name === 'TimeoutError' ? `zaman aşımı ${sure} ms` : (e && e.message) || String(e);
+      }
+      log(`R2 ${yontem} yeniden deneme ${i}/${deneme - 1}: ${son}`);
+      await bekle(1000 * (2 * i - 1));
+    }
+    throw new Error(`R2 ${yontem}: ${son}`);
   }
 
   return {
@@ -192,4 +224,6 @@ function istemci({ kimlik = kimlikOku(), fetchFn = (u, i) => fetch(u, i), zamanA
   };
 }
 
-module.exports = { YAZMA_ONEKI, s3Kodla, yazmaAnahtariGecerli, imzala, kimlikOku, listeCoz, istemci };
+module.exports = {
+  YAZMA_ONEKI, s3Kodla, yazmaAnahtariGecerli, imzala, kimlikOku, listeCoz, istemci, istekSuresi, yenidenDenenir,
+};
