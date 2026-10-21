@@ -200,6 +200,26 @@ function adiSadelestir(ad) {
   return String(ad).replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 80) || 'ogeler';
 }
 
+/**
+ * G isteklerinin User-Agent değeri (21.10): Cloudflare'da Windows / Pardus / Mac istemcisi
+ * ayrılsın. Biçim `empp-g/<paket sürümü> (<platform>; <arch>; set <setId>)`. Kişisel veri,
+ * makine adı, kullanıcı adı YOK; her alan [A-Za-z0-9._+-] dışı karakterden arınır.
+ */
+function kullaniciAjani({ surum, setKimligi, platform = process.platform,
+  arch = process.arch } = {}) {
+  const temiz = (v, yedek) => String(v == null ? '' : v)
+    .replace(/[^A-Za-z0-9._+-]/g, '').slice(0, 40) || yedek;
+  return 'empp-g/' + temiz(surum, 'bilinmiyor') + ' (' + temiz(platform, 'bilinmiyor') + '; '
+    + temiz(arch, 'bilinmiyor') + '; set ' + temiz(setKimligi, 'yok') + ')';
+}
+
+/** `https.get` seçenekleri: zaman aşımı + (verildiyse) User-Agent başlığı. */
+function istekSecenekleri(zamanAsimi, ua) {
+  const s = { timeout: zamanAsimi };
+  if (typeof ua === 'string' && ua) s.headers = { 'User-Agent': ua };
+  return s;
+}
+
 /* ------------------------------------------------------- varsayılan bağımlılıklar */
 
 /**
@@ -207,7 +227,7 @@ function adiSadelestir(ad) {
  * Her istek zaman aşımlı; zaman aşımında bağlantı YIKILIR (süresiz askı yasak).
  * @returns {Promise<{durum:number, govde:Buffer}>}
  */
-function varsayilanGetir(adres, { zamanAsimi = VARSAYILAN_ZAMAN_ASIMI } = {}) {
+function varsayilanGetir(adres, { zamanAsimi = VARSAYILAN_ZAMAN_ASIMI, ua = '' } = {}) {
   return new Promise((coz, red) => {
     let istemci; let u;
     try {
@@ -219,7 +239,7 @@ function varsayilanGetir(adres, { zamanAsimi = VARSAYILAN_ZAMAN_ASIMI } = {}) {
     } catch (e) { red(new Error('gecersiz-adres')); return; }
 
     let bitti = false;
-    const istek = istemci.get(u.toString(), { timeout: zamanAsimi }, (yanit) => {
+    const istek = istemci.get(u.toString(), istekSecenekleri(zamanAsimi, ua), (yanit) => {
       const parcalar = []; let boyut = 0;
       yanit.on('data', (p) => {
         boyut += p.length;
@@ -246,7 +266,8 @@ function varsayilanGetir(adres, { zamanAsimi = VARSAYILAN_ZAMAN_ASIMI } = {}) {
  * ve sha256'yı akarken hesaplar.
  * @returns {Promise<{durum:number, boyut:number, ozet:string}>}
  */
-function varsayilanArsiviIndir(adres, hedefYolu, { zamanAsimi = VARSAYILAN_ZAMAN_ASIMI } = {}) {
+function varsayilanArsiviIndir(adres, hedefYolu,
+  { zamanAsimi = VARSAYILAN_ZAMAN_ASIMI, ua = '' } = {}) {
   return new Promise((coz, red) => {
     const gercekFs = require('fs');
     let istemci; let u;
@@ -260,7 +281,7 @@ function varsayilanArsiviIndir(adres, hedefYolu, { zamanAsimi = VARSAYILAN_ZAMAN
 
     let bitti = false;
     const bit = (fn, arg) => { if (!bitti) { bitti = true; fn(arg); } };
-    const istek = istemci.get(u.toString(), { timeout: zamanAsimi }, (yanit) => {
+    const istek = istemci.get(u.toString(), istekSecenekleri(zamanAsimi, ua), (yanit) => {
       if (yanit.statusCode !== 200) {
         try { yanit.resume(); } catch (e) {}
         bit(coz, { durum: yanit.statusCode, boyut: 0, ozet: '' });
@@ -888,8 +909,10 @@ async function yerindeUygula(c) {
  * @param {string}   p.taban        Uç nokta tabanı (sondaki `/` önemsiz).
  * @param {object}   p.set          `empp-set.json` içeriği (`setKimligi:null` → kanal kapalı).
  * @param {string}   p.kok          Paket kökü.
- * @param {Function} [p.getir]      `(adres,{zamanAsimi}) => {durum, govde}` — varsayılan gerçek http(s).
- * @param {Function} [p.arsiviIndir] `(adres, hedef, {zamanAsimi}) => {durum, boyut, ozet}` — akışlı.
+ * @param {Function} [p.getir]      `(adres,{zamanAsimi,ua}) => {durum, govde}` — varsayılan gerçek
+ *                                   http(s); `ua` = `kullaniciAjani` (User-Agent başlığı).
+ * @param {Function} [p.arsiviIndir] `(adres, hedef, {zamanAsimi,ua}) => {durum, boyut, ozet}`
+ *                                   — akışlı.
  * @param {Function} [p.arsivCoz]   `(Buffer) => [{yol, veri}]` — varsayılan asgari ZIP.
  * @param {object}   [p.fs]         readFile/writeFile/rename/unlink/mkdir/stat/readdir/rm.
  * @param {Function} [p.gunluk]
@@ -970,9 +993,15 @@ async function guncellemeyiCalistir(p) {
     if (ortuKoku) rapor.mod = 'ortu';
 
     const fsm = secenek.fs || varsayilanFs();
-    const getir = typeof secenek.getir === 'function' ? secenek.getir : varsayilanGetir;
-    const arsiviIndir = typeof secenek.arsiviIndir === 'function'
+    const getirHam = typeof secenek.getir === 'function' ? secenek.getir : varsayilanGetir;
+    const arsiviIndirHam = typeof secenek.arsiviIndir === 'function'
       ? secenek.arsiviIndir : varsayilanArsiviIndir;
+    // User-Agent (21.10): bütün G istekleri tek noktadan aynı başlığı taşır. Değer, paket
+    // sürümü okununca (surum.json isteğinden ÖNCE) kurulur.
+    let ua = '';
+    const getir = (adres, o) => getirHam(adres, Object.assign({}, o, { ua }));
+    const arsiviIndir = (adres, hedef, o) => arsiviIndirHam(adres, hedef,
+      Object.assign({}, o, { ua }));
     const arsivCoz = typeof secenek.arsivCoz === 'function' ? secenek.arsivCoz : arsivCozVarsayilan;
     const zamanAsimi = Number.isFinite(secenek.zamanAsimi) && secenek.zamanAsimi > 0
       ? Math.floor(secenek.zamanAsimi) : VARSAYILAN_ZAMAN_ASIMI;
@@ -986,6 +1015,10 @@ async function guncellemeyiCalistir(p) {
       rapor.artik = (await yarimUygulamayiToparla(fsm, kok, gunluk))
         + (await artiklariTopla(fsm, kok, gunluk));
     }
+
+    // Paketin kendi sürümü: User-Agent'a girer ve aşağıda KURULU sürümün tabanıdır.
+    const paketSurumu = await paketSurumuOku(fsm, kok);
+    ua = kullaniciAjani({ surum: paketSurumu, setKimligi: set.setKimligi });
 
     // 1) Kademe — surum.json (imzasız TETİK: yalnız "manifeste bakmaya değer mi" kararı)
     let uzakSurum;
@@ -1028,7 +1061,6 @@ async function guncellemeyiCalistir(p) {
       }
       uygulanan = damga ? damga.surum : null;
     }
-    const paketSurumu = await paketSurumuOku(fsm, kok);
     // Taban: paketin package.json sürümü, empp-set.json'daki paket G sürümü (claim), son uygulanan.
     const kurulu = enBuyukGSurum([uygulanan, paketSurumu, set.surum || null]);
     rapor.kuruluSurum = kurulu;
@@ -2725,6 +2757,8 @@ module.exports = {
   hedefYoluCoz,
   sha256,
   adiSadelestir,
+  kullaniciAjani,
+  istekSecenekleri,
   varsayilanGetir,
   varsayilanArsiviIndir,
   varsayilanFs,
