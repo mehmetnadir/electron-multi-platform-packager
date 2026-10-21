@@ -3,6 +3,9 @@
 > Nadir talebi (06.10): tek yükleyici → dijital kütüphane arayüzü → kitap seçilince içerik R2'den iner,
 > indirme bitmeden açılır (Web-Z gibi) → arka planda tamamlanır → güncellemede yalnız değişenler gelir.
 > Flash bellekle internetsiz tahtaya taşıma ("1 kez internet"), aylık sürüm kontrolü önerisi, telemetri.
+> Nadir 19.10: acemi öğretmen kurulumu bizden bekliyor ("2 tık yerine özel hizmet") → ekip flaşla gelir,
+> Setup'ı kurar; kütüphaneden seçilen kitap anında açılır, ana ekrana dönülür; tahtada internet yoksa da
+> çalışır. Chrome kısayolu kuran setup reddedildi (içerik Chrome profilinde, flaştan doldurulamaz). → §4 B/C.
 > Kaynaklar: `scratchpad/desktop-kesif.md` (7 soru, dosya:satır kanıtlı), `yukleyici-arastirma-2026-09-18.md`,
 > `g-yayin-r2-yol-tasarimi.md`, `sozlesme.md`, `windows-paketleme-sozlesmesi.md` (ONAYLI), Web-Z v2 sözleşmesi
 > (TASLAK). Kod yazılmadı. Satır numaraları Worker `9672eba2` içindir.
@@ -114,7 +117,7 @@ seti seçer) → anahtarlı setler aracı uç hazır olana dek eski pakette (F5)
 | Yol | Ne zaman | Akış |
 |---|---|---|
 | A. 1 kez internet | tahta ilk açılışta içeriksiz | "İnternete bağlayın" → set iner → "Hazır, interneti kesebilirsiniz" |
-| B. Flash belleğe hazırla | evdeki bilgisayarda | kurulum dosyası + seçili setlerin depo dosyaları USB'ye `YDS-Digital/` |
+| B. Flash belleğe hazırla | evdeki bilgisayarda ya da ekip (saha hizmeti, 19.10) | kurulum dosyası + seçili setlerin depo dosyaları USB'ye `YDS-Digital/` |
 | C. USB'den içe aktar | tahtada | kabuk takılı sürücüleri tarar → `YDS-Digital/depo` → sha doğrulanır → internet gerekmez |
 
 - **Taşınabilir kip:** kurulum yetkisi yoksa USB'den çalışır (Windows portable exe, Pardus AppImage; `tasinabilir` işaret dosyası).
@@ -189,6 +192,27 @@ Gömülü 2 açık anahtar (güncel + sonraki) → katalog.sig → set manifest.
 
 F0 `~/.empp-agent/arastirma/masaustu-f0/` altında, üretim ağacı dışında kurulur; canlıya yazmaz, yalnız GET
 (Worker WAF'ı için tarayıcı UA).
+
+### 8.1 F0 durumu — Pardus önce (19.10, ölçüldü)
+Nadir 19.10: "önce pardus sürümünü üretip probook'ta dener misin?" Kod `~/.empp-agent/arastirma/masaustu-f0/`
+(Electron 44.7.2, electron-builder 26.15.3, Mac'te Docker'sız `--linux AppImage --x64`, 125 MB). Set o6kov
+(1 kitap, 248 sayfa), ProBook masaüstü (:0, etapadmin), kanıt üçlüsü geçti (süreç exe, 1366×671 pencere,
+ekran sapması 0,24–0,31).
+
+| Ölçüm | Çevrimiçi | Çevrimdışı (uygulama içi DNS kapalı) |
+|---|---|---|
+| Set açılışı | 2,4 sn | 0,38 sn |
+| Kitap açılışı / ilk sayfa | 1,5 sn / 1,43 sn | 0,23 sn / 0,04 sn (depodan) |
+| Tam hazırlama | 512/512 dosya, 172 MB, 24,6 sn, 0 hata | — |
+| Bulunamayan | 0 | 3 (üçü çevrimiçi de 404) |
+
+Kendini kurma çalıştı: `~/.local/share/yds-digital/` + menü + masaüstü kısayolu (`metadata::trusted`).
+Ölçülen tuzaklar: (1) Electron 44 `net.fetch` `redirect:'manual'` "Redirect was cancelled" fırlatır, `follow`
+son adresi vermez → Web-Z kitap 302'si (bookId) için `net.request` + `redirect` olayı. (2) Ofis ağında
+analitik alanları ~30 sn sonra reddediliyor; set açılışı 30,4 sn → kabukta engellenince 2,4 sn.
+(3) Etkinlik klasörlerinin iç dosyaları XML'de yok; F0 HTML/CSS bağlantılarını 2 düzey gezer, tam liste F1 manifesti.
+Açık: R6 (ETAP oturum kapanışı) bu ProBook'ta ölçülemez — ÖZEL ISO; MEB imajlı tahta gerekir. sf425 (7 kitap,
+oyunlar) ProBook'ta denenmedi.
 
 ## 9. Açık kararlar (Nadir)
 
