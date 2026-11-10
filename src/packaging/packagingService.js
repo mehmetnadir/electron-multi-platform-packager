@@ -4257,6 +4257,7 @@ if (!window.cordova) {
       const child = spawn(electronBuilderBin.command, [...electronBuilderBin.args, ...args], {
         cwd: appDir,
         stdio: 'pipe',
+        detached: true,
         shell: false,
         env: {
           ...process.env,
@@ -4264,6 +4265,13 @@ if (!window.cordova) {
           npm_config_prefix: path.join(process.cwd(), '.npm-global'),
           DEBUG: 'electron-builder'
         }
+      });
+
+      // Zaman aşımı (10.11): asılı derleme süreç grubuyla öldürülür, iş failed olur.
+      const ebZamanAsimi = require('./eb-zaman-asimi');
+      const ebZamanAsimiDk = ebZamanAsimi.dakikaOku();
+      const ebZaman = ebZamanAsimi.zamanAsimiKur(child, ebZamanAsimiDk, {
+        log: (m) => console.warn(`⏱️ ${m}`)
       });
 
       let output = '';
@@ -4288,6 +4296,13 @@ if (!window.cordova) {
 
       child.on('close', async (code) => {
         console.log(`🏁 Electron Builder tamamlandı (exit code: ${code})`);
+        ebZaman.temizle();
+        if (ebZaman.zamanAsimi()) {
+          reject(new Error(
+            `electron-builder zaman aşımı: ${ebZamanAsimiDk} dk içinde bitmedi (süreç grubu sonlandırıldı)`
+          ));
+          return;
+        }
         if (code === 0) {
           resolve(output);
         } else {
