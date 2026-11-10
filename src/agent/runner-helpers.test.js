@@ -881,3 +881,83 @@ test('isIsteyebilir: yalnız kaynak-r2 ya da boş liste → iş istenmez; platfo
   assert.equal(isIsteyebilir(null), true);
   assert.equal(isIsteyebilir(undefined), true);
 });
+
+// --- GECE ÜRETİMİ (Nadir 10.11) ---------------------------------------------------------
+const {
+  geceMi, geceUretimAyarlari, geceUretimAktifMi, yuklemeErtelemeKarari,
+} = require('./runner-helpers');
+
+const saat = (s, d) => new Date(2026, 10, 10, s, d, 0);
+
+test('geceMi: gündüz penceresi (00:30-07:30) içi/dışı ve sınırlar (başlangıç dahil, bitiş hariç)', () => {
+  assert.equal(geceMi(saat(3, 0), '00:30-07:30'), true);
+  assert.equal(geceMi(saat(0, 30), '00:30-07:30'), true, 'başlangıç dahil');
+  assert.equal(geceMi(saat(0, 29), '00:30-07:30'), false);
+  assert.equal(geceMi(saat(7, 29), '00:30-07:30'), true);
+  assert.equal(geceMi(saat(7, 30), '00:30-07:30'), false, 'bitiş hariç');
+  assert.equal(geceMi(saat(12, 0), '00:30-07:30'), false);
+});
+
+test('geceMi: gece yarısını aşan pencere (22:00-06:00)', () => {
+  assert.equal(geceMi(saat(23, 59), '22:00-06:00'), true);
+  assert.equal(geceMi(saat(0, 0), '22:00-06:00'), true);
+  assert.equal(geceMi(saat(5, 59), '22:00-06:00'), true);
+  assert.equal(geceMi(saat(6, 0), '22:00-06:00'), false);
+  assert.equal(geceMi(saat(21, 59), '22:00-06:00'), false);
+  assert.equal(geceMi(saat(22, 0), '22:00-06:00'), true);
+});
+
+test('geceMi: bozuk/boş/eşit pencere ve geçersiz tarih → false (fail-closed)', () => {
+  for (const p of ['', 'abc', '25:00-07:00', '01:00-07:99', '03:00-03:00', null, undefined]) {
+    assert.equal(geceMi(saat(3, 0), p), false, String(p));
+  }
+  assert.equal(geceMi(new Date('x'), '00:30-07:30'), false);
+});
+
+test('geceUretimAyarlari: bayrak dosyası varsa açık; pencere env ile; varsayılan 00:30-07:30', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'gece-ayar-'));
+  const bayrak = path.join(d, 'gece-uretim.istek');
+  const env = { EMPP_GECE_URETIM_BAYRAK: bayrak };
+  assert.deepEqual(
+    { acik: geceUretimAyarlari(env).acik, pencere: geceUretimAyarlari(env).pencere },
+    { acik: false, pencere: '00:30-07:30' });
+  fs.writeFileSync(bayrak, '');
+  assert.equal(geceUretimAyarlari(env).acik, true);
+  assert.equal(geceUretimAyarlari({ ...env, EMPP_GECE_PENCERESI: '23:00-05:00' }).pencere, '23:00-05:00');
+  assert.equal(geceUretimAktifMi(env, saat(3, 0)), true);
+  assert.equal(geceUretimAktifMi(env, saat(12, 0)), false, 'bayrak var ama pencere dışı');
+  fs.rmSync(bayrak);
+  assert.equal(geceUretimAktifMi(env, saat(3, 0)), false, 'pencere içi ama bayrak yok');
+});
+
+test('etkinYetenekler gece: evde gündüz mac/android YOK; evde gece+bayrak VAR; bayraksız gece YOK', () => {
+  const k = { androidEvKurali: true };
+  const caps = ['android', 'macos', 'pardus'];
+  assert.deepEqual(etkinYetenekler(caps, { ...k, ofiste: false, geceUretim: false }), ['pardus'], 'gündüz/bayraksız');
+  assert.deepEqual(etkinYetenekler(caps, { ...k, ofiste: false }), ['pardus'], 'geceUretim verilmedi');
+  assert.deepEqual(etkinYetenekler(caps, { ...k, ofiste: false, geceUretim: true }), ['android', 'macos', 'pardus']);
+  assert.deepEqual(etkinYetenekler(caps, { ...k, ofiste: true }), ['android', 'macos', 'pardus'], 'ofiste her zaman');
+});
+
+test('etkinYetenekler gece: macDurdur / androidDurdur / macAraci kırık gece de keser', () => {
+  const k = { androidEvKurali: true, ofiste: false, geceUretim: true };
+  const caps = ['android', 'macos'];
+  assert.deepEqual(etkinYetenekler(caps, { ...k, macDurdur: true }), ['android']);
+  assert.deepEqual(etkinYetenekler(caps, { ...k, androidDurdur: true }), ['macos']);
+  assert.deepEqual(etkinYetenekler(caps, { ...k, macAraci: false }), ['android']);
+  assert.deepEqual(etkinYetenekler(caps, { ...k, macAraci: true }), ['android', 'macos']);
+});
+
+test('yuklemeErtelemeKarari: yalnız ofis dışı + gece + mac/android', () => {
+  assert.equal(yuklemeErtelemeKarari({ ofiste: false, geceUretim: true, platform: 'mac' }), true);
+  assert.equal(yuklemeErtelemeKarari({ ofiste: false, geceUretim: true, platform: 'macos' }), true);
+  assert.equal(yuklemeErtelemeKarari({ ofiste: false, geceUretim: true, platform: 'android' }), true);
+  assert.equal(yuklemeErtelemeKarari({ ofiste: false, geceUretim: true, platform: 'pardus' }), false);
+  assert.equal(yuklemeErtelemeKarari({ ofiste: false, geceUretim: true, platform: 'windows' }), false);
+  assert.equal(yuklemeErtelemeKarari({ ofiste: true, geceUretim: true, platform: 'mac' }), false);
+  assert.equal(yuklemeErtelemeKarari({ ofiste: false, geceUretim: false, platform: 'mac' }), false);
+  assert.equal(yuklemeErtelemeKarari(undefined), false);
+});

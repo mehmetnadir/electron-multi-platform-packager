@@ -44,7 +44,7 @@ const {
   artifactExtension,
   joinUrl,
   pickLogoId, asciiAppName,
-  packagerResultOf, addFileToZipRoot, restartRequested, pauseRequested, etkinYetenekler, isIsteyebilir, pardusKabulErisimUygula, agGecidiAyikla, agGecidiKomutu, dusukVeriAyristir,
+  packagerResultOf, addFileToZipRoot, restartRequested, pauseRequested, etkinYetenekler, geceUretimAyarlari, geceUretimAktifMi, yuklemeErtelemeKarari, isIsteyebilir, pardusKabulErisimUygula, agGecidiAyikla, agGecidiKomutu, dusukVeriAyristir,
   isTransientNetworkError, yoklamaYenidenDenenir, srcVersionTuret, agHatasiOzeti,
   pardusGerekliDiskGb, uretimKapisi, ertelenebilirKaynakHatasi, DISK_KAPISI_ISARETI,
   noterHatasi,
@@ -68,6 +68,7 @@ const kanonikEsitle = require('./kanonik-esitle');
 const { ikiliKomutu } = require('./bildir-ikili');
 const windowsKasaKabul = require('./windows-kasa-kabul');
 const windowsHazir = require('./windows-hazir');
+const yuklemeBekliyor = require('./yukleme-bekliyor');
 const imzaliArsiv = require('./imzali-arsiv');
 // Disk kapısı → önce yer aç (Nadir 06.10). Modül nesnesi üzerinden çağrılır (testler yerAc'ı değiştirir).
 const diskTemizlik = require('./disk-temizlik');
@@ -195,6 +196,8 @@ const CONFIG = {
   // WINDOWS ŞERİDİ (2026-09-26): imza yuvası, kilit, kapı, kanıt ayarları — windows-serit.js.
   // Şerit yalnız EMPP_RUNNER_WINDOWS=1 ile açılır (mapPlatform); imza her koşulda zorunludur.
   ...windowsSerit.varsayilanAyarlar(),
+  // GECE ÜRETİMİ (10.11): ofis dışı gece mac/android üretilir, yükleme ofise ertelenir (yukleme-bekliyor.js).
+  ...yuklemeBekliyor.ayarlar(),
 };
 
 const log = (...args) => console.log(new Date().toISOString(), '[agent]', ...args);
@@ -567,6 +570,8 @@ function guncelYetenekler() {
       ? imzaYuvasiDurumu() : undefined,
     // İMZA BEKLİYOR (§2a, 02.10): hazır kuyruk açıkken yuva kapalı da olsa windows ilan edilir.
     imzaBekleme: CONFIG.winHazirAcik === true,
+    // GECE ÜRETİMİ (10.11): bayrak açık VE pencere içinde → evde de mac/android ilan edilir.
+    geceUretim: geceUretimAktifMi(),
   });
   caps = require('./bosta-kapisi').bostaKapisiUygula(caps, bostaIzleyicisi.durum().durum);
   const winKabul = CONFIG.caps.includes('windows') && process.env.EMPP_RUNNER_WINDOWS === '1'
@@ -602,10 +607,13 @@ function guncelYetenekler() {
   // KAYNAK-KUR (Dalga B, B4): platform değil ROL — sunucu `r2-kur`u yalnız bunu bildiren ajana verir.
   // Evde bildirilmez (1–3 GB yükleme); ofiste ya da `kaynak-kur-serbest.istek` bayrağıyla.
   caps = kaynakR2.kaynakKurEkle(caps, kaynakKurDurumu());
-  const imza = caps.join(',');
+  const geceAyar = geceUretimAyarlari();
+  const geceDurumu = { aktif: geceUretimAktifMi(), pencere: geceAyar.pencere, bayrak: geceAyar.acik };
+  const imza = caps.join(',') + (geceDurumu.aktif ? '|gece' : '');
   if (imza !== _sonYetenek) {
-    log('etkin yetenekler:', imza || '(yok)', '| ofiste=' + _konum.ofiste,
+    log('etkin yetenekler:', caps.join(',') || '(yok)', '| ofiste=' + _konum.ofiste,
       '| android-durdur=' + androidDurdur,
+      '| gece=' + (geceDurumu.aktif ? 'açık' : 'kapalı') + '(' + geceDurumu.pencere + (geceDurumu.bayrak ? '' : ', bayrak yok') + ')',
       '| macAraç=' + (_macArac.saglam === null ? 'ölçülmedi' : (_macArac.saglam ? 'sağlam' : 'BOZUK')),
       ...(seritDenetcisi ? ['| pardus şeridi=' + seritDenetcisi.ozet()] : []),
       ...(pardusVar ? ['| probook=' + (probookErisimi === true ? 'erişilir' : (probookErisimi === false ? 'ERİŞİLEMEZ' : 'ölçülmedi'))] : []),
@@ -2696,6 +2704,60 @@ async function imzaBekliyorBildir(auth, job, hazirKayit, sebep) {
 }
 
 /**
+ * GECE ÜRETİMİ (10.11): kapılardan geçmiş paketi yükleme-bekliyor deposuna koy ve sunucuya
+ * `durum:'yukleme-bekliyor'` bildir (imzaBekliyorBildir ile aynı uç ve biçim). Yanıtta `tutuldu:true`
+ * YOKSA (eski sunucu: iş zaten kuyruğa döndü) kayıt `tutulmadi/`'ye taşınır, log uyarısı. `currentJob`
+ * release'ten ÖNCE düşer (NULL lease'i heartbeat tazelemesin). Depoya koyma düşerse FIRLATIR: olağan
+ * hata yolu (paket kaybolmaz, iş kuyruğa döner ya da failed — ana döngü karar verir).
+ * @returns {Promise<{ok:boolean, tutuldu:boolean, dizin:string, sebep:string}>}
+ */
+async function yuklemeBekliyoreAl(auth, job, paketYolu) {
+  const surum = yuklemeBekliyor.surumOf(job);
+  const kayit = await yuklemeBekliyor.koy({
+    paket: paketYolu, job, surum, cfg: CONFIG,
+    kanit: { kaynak: 'gece-uretimi', boyutMb: Math.round(fs.statSync(paketYolu).size / 1e6) },
+  });
+  log(`gece üretimi: ${job.bookId} ${job.platform} depoya alındı (${kayit.dizin}, sha256 ${kayit.manifest.sha256.slice(0, 12)}…)`);
+  const g = yuklemeBekliyor.bildirimGovdesi(kayit.dizin);
+  currentJob = null;
+  const r = await releaseJobYanit(auth, job, g.sebep, g.ek);
+  if (!r.tutuldu) {
+    const yeni = await yuklemeBekliyor.sonuclandir(CONFIG, kayit, 'tutulmadi',
+      { sebep: 'sunucu yukleme-bekliyor TUTMADI (eski sunucu ya da /release düştü)' });
+    warn(`gece üretimi: ${job.bookId} ${job.platform} UYARI — sunucu yukleme-bekliyor TUTMADI; `
+      + `iş kuyruğa döndü, paket tutulmadi/'de (${yeni}); R2'ye yazılmadı`);
+  } else {
+    log(`gece üretimi: ${job.bookId} ${job.platform} sunucuda TUTULDU (kira bizde; ofiste yüklenecek)`);
+  }
+  return { ...r, dizin: kayit.dizin, sebep: g.sebep };
+}
+
+/**
+ * YÜKLEME BEKÇİSİ nabzı (runner boştayken, ayrı süreç değil). Yalnız ofiste ya da
+ * `gece-yukle-simdi.istek` varken; depodakileri normal yükleme yolunun AYNI fonksiyonlarıyla
+ * (postResultSuccess: devam eden çok parçalı yükleme + /result) yükler. Asla fırlatmaz.
+ */
+async function yuklemeBekcisiAdim(auth) {
+  try {
+    const gece = geceUretimAyarlari();
+    if (!ofisteMi() && !pauseRequested(gece.yukleSimdiBayrak)) return null;
+    return await yuklemeBekliyor.bekciAdim({
+      cfg: CONFIG,
+      log,
+      warn,
+      yukle: (jobAlanlari, paketYolu) => {
+        currentJob = { bookId: jobAlanlari.bookId, platform: jobAlanlari.platform };
+        return postResultSuccess(auth, jobAlanlari, paketYolu).finally(() => { currentJob = null; });
+      },
+      olaganBirak: (jobAlanlari, sebep) => releaseJob(auth, jobAlanlari, sebep),
+    });
+  } catch (e) {
+    warn('yükleme bekçisi hata:', agHatasiOzeti(e));
+    return null;
+  }
+}
+
+/**
  * Hazır kuyrukta bekleyen paketi devral (aynı kitap + sürüm yeniden kiralandı): yuva açıksa imzala →
  * doğrula → imzalı kabul → yayınla → `yayinlandi/`'ye taşı; kapalıysa yeniden üretmeden imza-bekliyor.
  */
@@ -2912,6 +2974,12 @@ async function processJob(auth, job) {
     try { fs.rmSync(sahipDosyasi, { force: true }); } catch (_) { /* dizin de yoksa iş zaten düşer */ }
     warn(`iş dizini sahip işareti yazılamadı (${e.code || e.message}) — temizlik bekçisi yalnız yenilik kuralıyla korur`);
   }
+  // GECE ÜRETİMİ (10.11): yükleme erteleme kararı claim anında SABİTLENİR; pencere iş sürerken bitse de
+  // bu iş ertelemeli biter (R2'ye evden yüklenmez).
+  const yuklemeErtele = yuklemeErtelemeKarari({
+    ofiste: ofisteMi(), geceUretim: geceUretimAktifMi(), platform: job.platform,
+  });
+  if (yuklemeErtele) log(`gece üretimi: ${job.bookId} ${job.platform} yüklemesi ofise ERTELENİR (R2'ye yüklenmeyecek)`);
   try {
     // WINDOWS ŞERİDİ ön koşulu (SAF) — kaynak İNDİRİLMEDEN (windows-serit.js): claim sürümü
     // 2.<panel kodu>.<paket sayacı> (sözleşme madde 1), kimlik = book_id, G tabanı https. Düşerse iş
@@ -3539,6 +3607,12 @@ async function processJob(auth, job) {
     } else {
       await basliksizKabul(artifactPath, packagerPlatform, job, work);
       yayinYolu = artifactPath;
+      // GECE ÜRETİMİ: kapılardan geçti (noter + kabul); R2'ye YÜKLEME, depoya al + sunucuya bildir.
+      if (yuklemeErtele && (packagerPlatform === 'macos' || packagerPlatform === 'android')) {
+        const bekle = await yuklemeBekliyoreAl(auth, job, yayinYolu);
+        await packagerReleaseJob(jobId);
+        return { ertelendi: true, yuklemeBekliyor: true, sebep: bekle.sebep };
+      }
     }
 
     // 5. POST artifact FILE back (server uploads to R2).
@@ -3655,6 +3729,8 @@ async function main() {
     }
 
     if (!job) {
+      // Runner boşta: ofiste (ya da gece-yukle-simdi.istek) bekleyen gece paketlerini yükle.
+      await yuklemeBekcisiAdim(auth);
       await sleep(CONFIG.pollMs);
       continue;
     }
@@ -3798,6 +3874,7 @@ module.exports = {
   pardusYedekKabul,
   konteynerKabulKapisi,
   _yedekLogSifirla: () => { _yedekAktifSon = false; },
+  yuklemeBekliyoreAl, yuklemeBekcisiAdim,
   yuklemeHizSiniri, packagerStartPackage, postResultSuccess, postResultFailure, postResultFailureYanit, presignUpload, releaseJob, releaseJobYanit, imzaBekliyorBildir, hazirIsiDevral,
   aktivasyonBeklenir,
   packagerPoll,

@@ -223,6 +223,67 @@ function pauseRequested(flagPath) {
   try { return fs.existsSync(flagPath); } catch (e) { return false; }
 }
 
+/** Gece üretimi penceresi varsayılanı (yerel saat, gece yarısını aşabilir). */
+const GECE_PENCERESI_VARSAYILAN = '00:30-07:30';
+
+/**
+ * GECE ÜRETİMİ ayarları (Nadir 10.11). Bayrak dosyası VARSA açık (pauseRequested ile aynı okuma);
+ * pencere `EMPP_GECE_PENCERESI` ("SS:DD-SS:DD", varsayılan 00:30-07:30). `yukleSimdiBayrak`:
+ * ofis dışında da bekçiyi çalıştırır. Yollar env ile ezilebilir (testler geçici dizin verir).
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {{bayrakYolu:string, acik:boolean, pencere:string, yukleSimdiBayrak:string}}
+ */
+function geceUretimAyarlari(env = process.env) {
+  const path = require('path');
+  const os = require('os');
+  const kok = path.join(os.homedir(), '.empp-agent');
+  const bayrakYolu = env.EMPP_GECE_URETIM_BAYRAK || path.join(kok, 'gece-uretim.istek');
+  const pencere = (env.EMPP_GECE_PENCERESI || '').trim() || GECE_PENCERESI_VARSAYILAN;
+  return {
+    bayrakYolu,
+    acik: pauseRequested(bayrakYolu),
+    pencere,
+    yukleSimdiBayrak: env.EMPP_GECE_YUKLE_SIMDI_BAYRAK || path.join(kok, 'gece-yukle-simdi.istek'),
+  };
+}
+
+/**
+ * Şimdi gece penceresinde mi? SAF (Date enjekte). "SS:DD-SS:DD": başlangıç DAHİL, bitiş HARİÇ; başlangıç >
+ * bitiş ise gece yarısını aşar (22:00-06:00); başlangıç = bitiş ya da biçim bozuksa false (fail-closed:
+ * bozuk ayar gece üretimini AÇMAZ). Yerel saat.
+ * @param {Date} simdi
+ * @param {string} pencere
+ * @returns {boolean}
+ */
+function geceMi(simdi, pencere) {
+  const m = /^\s*(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})\s*$/.exec(String(pencere || ''));
+  if (!m || !(simdi instanceof Date) || Number.isNaN(simdi.getTime())) return false;
+  const [sh, sd, eh, ed] = [m[1], m[2], m[3], m[4]].map(Number);
+  if (sh > 23 || eh > 23 || sd > 59 || ed > 59) return false;
+  const bas = sh * 60 + sd;
+  const bit = eh * 60 + ed;
+  if (bas === bit) return false;
+  const t = simdi.getHours() * 60 + simdi.getMinutes();
+  return bas < bit ? (t >= bas && t < bit) : (t >= bas || t < bit);
+}
+
+/** Gece üretimi şimdi AKTİF mi: bayrak açık VE pencere içinde. @returns {boolean} */
+function geceUretimAktifMi(env = process.env, simdi = new Date()) {
+  const a = geceUretimAyarlari(env);
+  return a.acik && geceMi(simdi, a.pencere);
+}
+
+/**
+ * "Bu işin yüklemesi ofise ertelenir mi?" — claim anında verilir, iş boyunca sabit kalır (pencere
+ * iş sürerken bitse de o iş ertelemeli biter). Yalnız ofis dışı + gece üretimi + mac/android. SAF.
+ * @param {{ofiste:boolean, geceUretim:boolean, platform:string}} d
+ */
+function yuklemeErtelemeKarari(d) {
+  const x = d || {};
+  const p = String(x.platform || '').toLowerCase();
+  return !x.ofiste && x.geceUretim === true && (p === 'mac' || p === 'macos' || p === 'android');
+}
+
 /**
  * Konuma göre etkin yetenekler (2026-09-12, Nadir kararı): macOS (dmg) işi noter için 300-500 MB'ı
  * Apple'a YÜKLER; ev hattında bu yükleme diğer her şeyi (pardus Electron indirmesi dahil) boğar.
@@ -247,7 +308,11 @@ function etkinYetenekler(caps, durum) {
   // (saf fonksiyon kendi başına prob çalıştırmaz) → engellemez; ajan her zaman
   // kesin bir boolean geçer.
   const aracKirik = d.macAraci === false;
-  const izin = !d.macDurdur && !aracKirik && (Boolean(d.ofiste) || Boolean(d.macSerbest));
+  // GECE ÜRETİMİ (Nadir 10.11): bayrak açık VE pencere içindeyse (`geceUretim`, runner hesaplar) evde de
+  // mac/android ilan edilir; paket R2'ye yüklenmez, ofiste yüklenir (yukleme-bekliyor.js). macDurdur /
+  // androidDurdur / macAraci kırık gece de keser. Gündüz evde eski kural aynen.
+  const gece = d.geceUretim === true;
+  const izin = !d.macDurdur && !aracKirik && (Boolean(d.ofiste) || Boolean(d.macSerbest) || gece);
   // WINDOWS (2026-09-26, windows-serit.js): yalnız `EMPP_RUNNER_WINDOWS=1` (windowsAcik) VE imza
   // yuvası ölçülüp erişilir bulunduysa (imzaYuvasi === true) ilan edilir. İmzasız Windows paketi
   // yayına çıkamayacağı için yuvaya ulaşamayan ajan işi hiç kiralamaz. Ölçülmediyse ilan YOK.
@@ -259,7 +324,7 @@ function etkinYetenekler(caps, durum) {
   // `android-durdur.istek` bayrağını koyar (d.androidDurdur); Mac Android almaz. Kasa sessizleşip bayrak
   // kalkınca Mac devralabilir. Evdeyken yalnız ofis makineleri üretir (`androidEvKurali`); `android-serbest.istek`
   // evde de açar.
-  const androidIzin = !d.androidDurdur && (d.androidEvKurali !== true || Boolean(d.ofiste) || Boolean(d.androidSerbest));
+  const androidIzin = !d.androidDurdur && (d.androidEvKurali !== true || Boolean(d.ofiste) || Boolean(d.androidSerbest) || gece);
   return caps.filter((c) => (izin || !macMi(c)) && (windowsIzin || c !== 'windows')
     && (androidIzin || c !== 'android'));
 }
@@ -1178,6 +1243,7 @@ module.exports = {
   PARDUS_G_ENV,
   pauseRequested,
   etkinYetenekler,
+  GECE_PENCERESI_VARSAYILAN, geceUretimAyarlari, geceMi, geceUretimAktifMi, yuklemeErtelemeKarari,
   isIsteyebilir,
   pardusKabulErisimUygula,
   pardusYedekKabulDurumu,
