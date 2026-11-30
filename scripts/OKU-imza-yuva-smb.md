@@ -116,7 +116,10 @@ günden güne değişir (bkz. kural yukarıda: tam bu yüzden 1. deneme tavanı 
 tutulur); sabit bir performans normu olarak OKUNMAMALI.
 
 ## Bilinen sınırlar
-- İmza kuyruğunun dosyayı **alma anı** ölçülmedi; 1,4 GB ve toplu kip canlı koşulmadı.
+- İmza kuyruğunun dosyayı **alma anı** ölçülmedi. ~~1,4 GB ve toplu kip canlı koşulmadı~~ → 27.10: toplu kip canlı
+  koştu (Gold 0.7.2 112 MB; EHSP 2,7 MB kanarya), `bekle-ve-tak` ile **3,28 GB** imzalandı (pencere +159 s, imza +405 s).
+- **İki oturum aynı yuvayı kullanabilir (27.10):** başka oturumun kapanış `exe-remove`'u yuvadaki dosyamızı sildi, gözcü
+  "yuva boş" ile bekledi. Kilit: `~/.claude/state/imza-yuva-66902.kilit` (skill `windows-imzalama` §Ön koşullar 6).
 - Art arda N paket: yuvadaki imzalıyı `_imzali/`'ye `mv` etmek yuvayı boşaltır; İmpark
   panelinin bundan etkilenip etkilenmediği ölçülmedi (tek paket akışında `exe-remove` var).
 - Var olan dosyanın üzerine `mv` macOS smbfs'te **atomik değil** (önce sil sonra adlandır).
