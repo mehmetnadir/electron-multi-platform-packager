@@ -73,6 +73,8 @@
 | `.claude/docs/gotchas.md` | Detaylı tuzak defteri (K17/K18, başsız kabul, Pardus disk kapısı, kurulum bilgilendirme, Windows diyaloğu, Electron verimliliği, 2026-09-26 kapı bayrakları) |
 | `.claude/docs/deploy.md` | srv21 dağıtım kuralları (ff-only, restart-yalnız-kuyruk-boşken, iki ayrı kopya uyarısı) |
 | `.claude/docs/INDEX.md` | Arşiv/detay dosya rehberi |
+| `.claude/docs/israf-paket-hatti-2026-10-30.md` | Çevrimdışı set paketleri israf denetimi: paket içi (PNG/çift/ölü js/Electron), öğretmen PC ayak izi, Mac+srv21 hat artıkları + §5 temizlik adayları (yol·boyut·komut·risk; kararlar Nadir'de) + §6 Drive yer haritası (`drive-yer-haritasi-2026-10-30.html`, 90 gün kuralı önerisi) |
+| `.claude/docs/israf-denetimi-2026-10-30.md` | Geniş israf denetimi (kabuk, R2, srv21, Mac) — R2 bölümü Nadir 30.10: şimdilik bakılmıyor |
 | `project-switch.md` | Librarian pointer |
 
 Son Güncelleme: 2026-09-26 — CLAUDE.md slim geçişi (180→~90 satır); ayrıntı `.claude/docs/gotchas.md`'ye taşındı. Önceki: 2026-09-26 akşam canlıya alma (bkz. Aktif Çalışma).
