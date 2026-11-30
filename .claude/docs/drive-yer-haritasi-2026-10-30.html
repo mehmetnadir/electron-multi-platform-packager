@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drive Yer Haritası</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+:root{
+  color-scheme:light;
+  --bg:#f6f5f1; --surface:#fcfcfb; --surface-2:#efede7; --line:#dedbd2;
+  --ink:#0b0b0b; --ink-2:#52514e; --ink-3:#7a786f;
+  --eski:#2a78d6; --orta:#eb6834; --yeni:#1baf7a;
+  --kota-dolu:#2a78d6; --kota-cop:#e34948; --kota-diger:#9b98a8; --kota-bos:#dedbd2;
+  --uyari-bg:#fff4e8; --uyari-ink:#8a3d10;
+  --radius:10px;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#121211; --surface:#1a1a19; --surface-2:#242422; --line:#33332f;
+    --ink:#f0efec; --ink-2:#c3c2b7; --ink-3:#8f8e85;
+    --eski:#3987e5; --orta:#d95926; --yeni:#199e70;
+    --kota-dolu:#3987e5; --kota-cop:#e66767; --kota-diger:#6f6c7c; --kota-bos:#33332f;
+    --uyari-bg:#2a1d12; --uyari-ink:#f0b07a;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#121211; --surface:#1a1a19; --surface-2:#242422; --line:#33332f;
+  --ink:#f0efec; --ink-2:#c3c2b7; --ink-3:#8f8e85;
+  --eski:#3987e5; --orta:#d95926; --yeni:#199e70;
+  --kota-dolu:#3987e5; --kota-cop:#e66767; --kota-diger:#6f6c7c; --kota-bos:#33332f;
+  --uyari-bg:#2a1d12; --uyari-ink:#f0b07a;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.5;padding-inline:16px;padding-block:28px 56px}
+.wrap{max-width:980px;margin:0 auto;display:grid;gap:28px}
+h1,h2,h3{font-family:Manrope,"IBM Plex Sans",system-ui,sans-serif;margin:0;text-wrap:balance;letter-spacing:-0.01em}
+h1{font-size:30px;font-weight:700;line-height:1.15}
+h2{font-size:19px;font-weight:600}
+h3{font-size:15px;font-weight:600}
+p{margin:0}
+.ust{display:grid;gap:8px}
+.alt-baslik{color:var(--ink-2);max-width:68ch}
+.kucuk{font-size:13px;color:var(--ink-3)}
+.etiket{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);font-weight:600}
+.kart{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.kpi .kart{padding:14px 16px;display:grid;gap:2px}
+.kpi .deger{font-family:Manrope,sans-serif;font-size:26px;font-weight:700;line-height:1.1}
+.kpi .birim{font-size:14px;font-weight:600;color:var(--ink-2);margin-left:3px}
+.kota{display:grid;gap:10px}
+.kota-cubuk{display:flex;height:22px;border-radius:6px;overflow:hidden;gap:2px;background:var(--surface)}
+.kota-cubuk span{display:block;height:100%;min-width:2px}
+.lejant{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--ink-2)}
+.lejant i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.satir-baslik{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 16px}
+.araclar{display:flex;gap:8px;flex-wrap:wrap}
+button{font:inherit;font-size:13px;color:var(--ink-2);background:var(--surface-2);border:1px solid var(--line);border-radius:999px;padding:4px 12px;cursor:pointer}
+button[aria-pressed="true"]{color:var(--ink);background:var(--surface);border-color:var(--ink-3)}
+button:focus-visible{outline:2px solid var(--eski);outline-offset:2px}
+.cubuklar{display:grid;gap:10px;margin-top:14px}
+.satir{display:grid;grid-template-columns:minmax(120px,220px) 1fr;gap:12px;align-items:center}
+.satir .ad{font-size:14px;color:var(--ink);overflow-wrap:anywhere}
+.satir .ad small{display:block;color:var(--ink-3);font-size:12px;font-weight:400}
+.iz{position:relative;height:18px;display:flex;align-items:center;gap:2px}
+.iz .seg{height:14px;display:block;min-width:0}
+.iz .seg:first-child{border-radius:4px 0 0 4px}
+.iz .seg.son{border-radius:0 4px 4px 0}
+.iz .seg.tek{border-radius:4px}
+.iz .deger{position:absolute;left:calc(var(--w) + 8px);top:50%;transform:translateY(-50%);font-size:12.5px;color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.iz .deger.icte{left:auto;right:calc(100% - var(--w) + 6px);color:#fff}
+.iz .hedef{position:absolute;inset:-6px 0;cursor:default}
+@media (max-width:560px){.satir{grid-template-columns:1fr;gap:4px}.satir .ad{font-size:13px}}
+table{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-3);font-weight:600}
+td.n,th.n{text-align:right}
+.tablo-sar{overflow-x:auto}
+.gizli{display:none}
+.uyari{background:var(--uyari-bg);color:var(--uyari-ink);border-radius:8px;padding:10px 14px;font-size:14px}
+.ipucu{position:fixed;z-index:9;pointer-events:none;background:var(--ink);color:var(--bg);border-radius:8px;padding:8px 10px;font-size:12.5px;line-height:1.35;max-width:260px;display:none;font-variant-numeric:tabular-nums}
+.ipucu b{font-weight:600}
+.ipucu .k{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.aday{display:grid;gap:8px}
+.aday .toplam{font-family:Manrope,sans-serif;font-size:22px;font-weight:700}
+.iki{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media (max-width:760px){.iki{grid-template-columns:1fr}}
+ol,ul{margin:0;padding-left:20px}
+li{margin:3px 0}
+@media (prefers-reduced-motion:no-preference){.iz .seg{transition:opacity .15s}}
+.iz:hover .seg{opacity:.85}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="ust">
+    <span class="etiket">Google Drive · nadir52 · <span id="zaman"></span></span>
+    <h1>Drive Yer Haritası</h1>
+    <p class="alt-baslik">Kota, kök klasörlerin boyutu ve her klasörde 90 günden eski payın ne kadar olduğu. Renk yaşı gösterir, çubuğun uzunluğu boyutu. Birimler Google'ın gösterdiği gibi ikili (1 GB = 1024³ bayt).</p>
+  </header>
+
+  <section class="kpi" id="kpi"></section>
+
+  <section class="kart kota">
+    <div class="satir-baslik"><h2>Kota nasıl dolu</h2><span class="kucuk" id="kota-not"></span></div>
+    <div class="kota-cubuk" id="kota-cubuk" role="img" aria-label="Kota dağılımı"></div>
+    <div class="lejant" id="kota-lejant"></div>
+  </section>
+
+  <section class="kart">
+    <div class="satir-baslik">
+      <div><h2>Kök klasörler</h2><p class="kucuk" id="klasor-not"></p></div>
+      <div class="araclar" role="group" aria-label="Görünüm">
+        <button id="b-cubuk" aria-pressed="true">Çubuk</button>
+        <button id="b-tablo" aria-pressed="false">Tablo</button>
+      </div>
+    </div>
+    <div class="lejant" style="margin-top:10px">
+      <span><i style="background:var(--eski)"></i>90 günden eski</span>
+      <span><i style="background:var(--orta)"></i>30–90 gün</span>
+      <span><i style="background:var(--yeni)"></i>30 günden yeni</span>
+      <span><i style="background:var(--kota-diger)"></i>yaş ölçülmedi</span>
+    </div>
+    <div class="cubuklar" id="cubuklar"></div>
+    <div class="tablo-sar gizli" id="tablo"></div>
+  </section>
+
+  <section class="iki">
+    <div class="kart aday">
+      <h2>90 gün kuralı adayları</h2>
+      <p class="kucuk">Makine yazımı arşiv klasörleri. Kural yalnız bunlara uygulanır; iş tabloları ve içerik klasörleri dışarıda kalır.</p>
+      <div class="toplam" id="aday-toplam"></div>
+      <div class="tablo-sar" id="aday-tablo"></div>
+    </div>
+    <div class="kart aday">
+      <h2>Köke bırakılmış büyük dosyalar</h2>
+      <p class="kucuk" id="kok-not"></p>
+      <div class="tablo-sar" id="kok-tablo"></div>
+    </div>
+  </section>
+
+  <section class="kart aday">
+    <div class="satir-baslik"><h2>Ortak klasörünün içi</h2><span class="kucuk" id="ortak-not"></span></div>
+    <div class="uyari" id="ortak-uyari"></div>
+    <div class="cubuklar" id="ortak-cubuklar"></div>
+  </section>
+
+  <section class="kart aday">
+    <h2>Okuma</h2>
+    <ul id="okuma"></ul>
+  </section>
+</div>
+<div class="ipucu" id="ipucu" role="tooltip"></div>
+
+<script>
+const OZET = {"olcum_zamani": "30.10.2026 23:45", "about": {"total": 5497558138880, "used": 3301156237653, "trashed": 428290369521, "other": 1245401580551, "free": 951000320676}, "cop": {}, "klasorler": [{"bayt": 2162702446782, "adet": 150743, "bayt_eski90": 525490258891, "adet_eski90": 90915, "bayt_orta": 1462857357044, "bayt_yeni30": 174354830847, "adet_yeni30": 1430, "gdocs": 3, "en_yeni": "2026-10-23", "en_eski": "1979-12-31", "kaynak": "kismi", "ad": "Ortak"}, {"bayt": 596160457604, "adet": 455, "bayt_eski90": 596160457604, "adet_eski90": 455, "bayt_orta": 0, "bayt_yeni30": 0, "adet_yeni30": 0, "gdocs": 9, "en_yeni": "2026-06-11", "en_eski": "2017-08-29", "kaynak": "tam", "ad": "Arşiv"}, {"bayt": 54697779580, "adet": 160, "bayt_eski90": 34107097632, "adet_eski90": 66, "bayt_orta": 20526875057, "bayt_yeni30": 63806891, "adet_yeni30": 30, "gdocs": 0, "en_yeni": "2026-10-30", "en_eski": "2026-06-29", "kaynak": "tam", "ad": "backups"}, {"bayt": 35017667049, "adet": 5520, "bayt_eski90": 35017667049, "adet_eski90": 5520, "bayt_orta": 0, "bayt_yeni30": 0, "adet_yeni30": 0, "gdocs": 0, "en_yeni": "2023-02-26", "en_eski": "2023-02-26", "kaynak": "tam", "ad": "Fotoğraflar"}, {"bayt": 22001928550, "adet": 41, "bayt_eski90": 0, "adet_eski90": 0, "bayt_orta": 1017976031, "bayt_yeni30": 20983952519, "adet_yeni30": 40, "gdocs": 0, "en_yeni": "2026-10-30", "en_eski": "2026-08-30", "kaynak": "tam", "ad": "srv21-arsiv"}, {"bayt": 20938811778, "adet": 10428, "bayt_eski90": 0, "adet_eski90": 0, "bayt_orta": 0, "bayt_yeni30": 20938811778, "adet_yeni30": 10428, "gdocs": 0, "en_yeni": "2026-10-27", "en_eski": "2026-10-22", "kaynak": "tam", "ad": "Yedek"}, {"bayt": 18515909083, "adet": 5709, "bayt_eski90": 18515909083, "adet_eski90": 5709, "bayt_orta": 0, "bayt_yeni30": 0, "adet_yeni30": 0, "gdocs": 0, "en_yeni": "2025-10-17", "en_eski": "1993-10-04", "kaynak": "tam", "ad": "Yedek Programlar"}, {"bayt": 15981474806, "adet": 420, "bayt_eski90": 15981474806, "adet_eski90": 420, "bayt_orta": 0, "bayt_yeni30": 0, "adet_yeni30": 0, "gdocs": 0, "en_yeni": "2025-09-09", "en_eski": "2019-02-17", "kaynak": "tam", "ad": "UpdraftPlus"}, {"bayt": 12661801304, "adet": 16, "bayt_eski90": 12661801304, "adet_eski90": 16, "bayt_orta": 0, "bayt_yeni30": 0, "adet_yeni30": 0, "gdocs": 0, "en_yeni": "2025-10-24", "en_eski": "2025-09-01", "kaynak": "tam", "ad": "ETKİNLİK-YAYINLANDI 2025"}, {"bayt": 8066891476, "adet": 1649, "bayt_eski90": 8066891476, "adet_eski90": 1649, "bayt_orta": 0, "bayt_yeni30": 0, "adet_yeni30": 0, "gdocs": 0, "en_yeni": "2023-12-07", "en_eski": "2019-02-27", "kaynak": "tam", "ad": "legna paylaşılan klasör"}, {"bayt": 7469937351, "adet": 347, "bayt_eski90": 7469937351, "adet_eski90": 346, "bayt_orta": 0, "bayt_yeni30": 0, "adet_yeni30": 1, "gdocs": 3, "en_yeni": "2026-10-15", "en_eski": "2013-09-25", "kaynak": "tam", "ad": "Filika Creative"}, {"bayt": 7175337840, "adet": 646, "bayt_eski90": 0, "adet_eski90": 0, "bayt_orta": 4601991176, "bayt_yeni30": 2573346664, "adet_yeni30": 232, "gdocs": 0, "en_yeni": "2026-10-30", "en_eski": "2026-08-02", "kaynak": "tam", "ad": "revizyon-backup"}, {"bayt": 3843161135, "adet": 1749, "bayt_eski90": 3843161135, "adet_eski90": 1748, "bayt_orta": 0, "bayt_yeni30": 0, "adet_yeni30": 1, "gdocs": 12, "en_yeni": "2026-10-22", "en_eski": "2017-06-02", "kaynak": "tam", "ad": "Yds Publishing"}, {"bayt": 3465259822, "adet": 31, "bayt_eski90": 3380021288, "adet_eski90": 25, "bayt_orta": 85238534, "bayt_yeni30": 0, "adet_yeni30": 1, "gdocs": 16, "en_yeni": "2026-10-13", "en_eski": "2026-02-13", "kaynak": "tam", "ad": "Google Meet"}, {"bayt": 858688365, "adet": 53, "bayt_eski90": 858688365, "adet_eski90": 53, "bayt_orta": 0, "bayt_yeni30": 0, "adet_yeni30": 0, "gdocs": 0, "en_yeni": "2024-10-15", "en_eski": "2023-06-20", "kaynak": "tam", "ad": "3.Sınıf"}, {"bayt": 494198888, "adet": 61, "bayt_eski90": 494198888, "adet_eski90": 61, "bayt_orta": 0, "bayt_yeni30": 0, "adet_yeni30": 0, "gdocs": 0, "en_yeni": "2024-10-15", "en_eski": "2023-06-20", "kaynak": "tam", "ad": "2.Sınıf"}, {"bayt": 485626030, "adet": 3, "bayt_eski90": 485626030, "adet_eski90": 3, "bayt_orta": 0, "bayt_yeni30": 0, "adet_yeni30": 0, "gdocs": 0, "en_yeni": "2024-09-12", "en_eski": "2024-09-12", "kaynak": "tam", "ad": "KADİR (Nadir)"}, {"bayt": 393409696, "adet": 2, "bayt_eski90": 0, "adet_eski90": 0, "bayt_orta": 393409696, "bayt_yeni30": 0, "adet_yeni30": 0, "gdocs": 0, "en_yeni": "2026-08-24", "en_eski": "2026-08-23", "kaynak": "tam", "ad": "İş Takip"}, {"bayt": 140548199, "adet": 87, "bayt_eski90": 140548199, "adet_eski90": 87, "bayt_orta": 0, "bayt_yeni30": 0, "adet_yeni30": 0, "gdocs": 0, "en_yeni": "2024-03-25", "en_eski": "2024-03-22", "kaynak": "tam", "ad": "Demirbaş Listesi Tespit Formu (File responses)"}, {"bayt": 64374693, "adet": 34, "bayt_eski90": 19514080, "adet_eski90": 32, "bayt_orta": 44860613, "bayt_yeni30": 0, "adet_yeni30": 0, "gdocs": 2, "en_yeni": "2026-09-29", "en_eski": "2025-08-16", "kaynak": "tam", "ad": "Google AI Studio"}, {"bayt": 30295861, "adet": 203, "bayt_eski90": 22980414, "adet_eski90": 32, "bayt_orta": 6669253, "bayt_yeni30": 646194, "adet_yeni30": 77, "gdocs": 0, "en_yeni": "2026-10-30", "en_eski": "2026-03-17", "kaynak": "kismi", "ad": "proback"}, {"bayt": 27550923, "adet": 40, "bayt_eski90": 27550923, "adet_eski90": 40, "bayt_orta": 0, "bayt_yeni30": 0, "adet_yeni30": 0, "gdocs": 0, "en_yeni": "2021-07-01", "en_eski": "2021-06-23", "kaynak": "tam", "ad": "Nadir Arslan - Pixy Love Reklam Doneleri (Nadir)"}, {"bayt": 8909128, "adet": 50, "bayt_eski90": 8909128, "adet_eski90": 50, "bayt_orta": 0, "bayt_yeni30": 0, "adet_yeni30": 0, "gdocs": 41, "en_yeni": "2026-02-11", "en_eski": "2016-10-04", "kaynak": "tam", "ad": "Gerekli Olmayabilir"}, {"bayt": 1118223, "adet": 9, "bayt_eski90": 1118223, "adet_eski90": 9, "bayt_orta": 0, "bayt_yeni30": 0, "adet_yeni30": 0, "gdocs": 0, "en_yeni": "2026-06-21", "en_eski": "2026-04-25", "kaynak": "tam", "ad": "Chrome'dan kaydedildi"}, {"bayt": 136786, "adet": 5, "bayt_eski90": 136786, "adet_eski90": 5, "bayt_orta": 0, "bayt_yeni30": 0, "adet_yeni30": 0, "gdocs": 0, "en_yeni": "2026-06-09", "en_eski": "2026-05-29", "kaynak": "tam", "ad": "ads-ai"}, {"bayt": 134522, "adet": 5, "bayt_eski90": 134522, "adet_eski90": 5, "bayt_orta": 0, "bayt_yeni30": 0, "adet_yeni30": 0, "gdocs": 0, "en_yeni": "2025-10-28", "en_eski": "2025-10-27", "kaynak": "tam", "ad": "packager-config"}, {"bayt": 31114, "adet": 14, "bayt_eski90": 31114, "adet_eski90": 14, "bayt_orta": 0, "bayt_yeni30": 0, "adet_yeni30": 0, "gdocs": 0, "en_yeni": "2026-07-07", "en_eski": "2026-05-21", "kaynak": "tam", "ad": "proback-backup"}, {"bayt": 18397, "adet": 20, "bayt_eski90": 18397, "adet_eski90": 20, "bayt_orta": 0, "bayt_yeni30": 0, "adet_yeni30": 0, "gdocs": 0, "en_yeni": "2019-05-01", "en_eski": "2015-06-09", "kaynak": "tam", "ad": "Notepad++"}, {"bayt": 1454, "adet": 1, "bayt_eski90": 0, "adet_eski90": 0, "bayt_orta": 1454, "bayt_yeni30": 0, "adet_yeni30": 0, "gdocs": 0, "en_yeni": "2026-08-22", "en_eski": "2026-08-22", "kaynak": "tam", "ad": "proback-kurtarma"}, {"bayt": 0, "adet": 0, "bayt_eski90": 0, "adet_eski90": 0, "bayt_orta": 0, "bayt_yeni30": 0, "adet_yeni30": 0, "gdocs": 0, "en_yeni": "", "en_eski": "", "kaynak": "tam", "ad": "Ekran Görüntüleri"}, {"bayt": 0, "adet": 0, "bayt_eski90": 0, "adet_eski90": 0, "bayt_orta": 0, "bayt_yeni30": 0, "adet_yeni30": 0, "gdocs": 0, "en_yeni": "", "en_eski": "", "kaynak": "tam", "ad": "logos"}, {"bayt": 0, "adet": 0, "bayt_eski90": 0, "adet_eski90": 0, "bayt_orta": 0, "bayt_yeni30": 0, "adet_yeni30": 0, "gdocs": 0, "en_yeni": "", "en_eski": "", "kaynak": "tam", "ad": "İmpark Kitap Tanımlama (File responses)"}], "kok": {"bayt": 40151054637, "adet": 273, "bayt_eski90": 9796184746, "adet_eski90": 217, "bayt_orta": 30354869891, "bayt_yeni30": 0, "adet_yeni30": 28, "gdocs": 177, "en_yeni": "2026-10-30", "en_eski": "2020-03-14", "ad": "(kök dosyaları)", "kaynak": "tam"}, "kok_buyuk": [{"ad": "Ucan_Balik_Erken_Ogrenme_60+.iso", "bayt": 3134038016, "tarih": "2026-09-04", "yas": 56}, {"ad": "Tudem_Okuma_Yazma__2023.iso", "bayt": 2765907968, "tarih": "2026-09-04", "yas": 56}, {"ad": "Stema_Erken_Ogrenme__2023.iso", "bayt": 2524305408, "tarih": "2026-09-04", "yas": 56}, {"ad": "Ucan_Balik_Erken_Ogrenme_48+.iso", "bayt": 2492983296, "tarih": "2026-09-04", "yas": 56}, {"ad": "UcanBalık60+_2023.iso", "bayt": 2419982336, "tarih": "2026-09-04", "yas": 56}, {"ad": "Tudem-Okuma-Yazma.iso", "bayt": 2380048384, "tarih": "2026-09-04", "yas": 56}, {"ad": "Ucan-Balik_48+.iso", "bayt": 2225043456, "tarih": "2026-09-04", "yas": 56}, {"ad": "Ucan-Balik_60+.iso", "bayt": 2204473344, "tarih": "2026-09-04", "yas": 56}, {"ad": "UcanBalik48+_2023.iso", "bayt": 2174998528, "tarih": "2026-09-04", "yas": 56}, {"ad": "Renkli-Dunyalar.iso", "bayt": 2119821312, "tarih": "2026-09-04", "yas": 56}, {"ad": "Ucan-Balik_36+.iso", "bayt": 2058123264, "tarih": "2026-09-04", "yas": 56}, {"ad": "UcanBalik_36+_2023.iso", "bayt": 2026301440, "tarih": "2026-09-04", "yas": 56}, {"ad": "Bloktest_Okuma_Yazma_2023.iso", "bayt": 1828714496, "tarih": "2026-09-04", "yas": 56}, {"ad": "TWISTER-GRADE-3---SET.exe", "bayt": 1617002616, "tarih": "2025-10-22", "yas": 373}, {"ad": "TWISTER8_0083565_NE.rar", "bayt": 1491243459, "tarih": "2025-09-24", "yas": 401}], "ortak_alt": [{"ad": "İmpark", "bayt": 925919118105, "adet": 57600, "bayt_eski90": 6110224381}, {"ad": "Nego Video Projesi 2", "bayt": 421893934539, "adet": 1594, "bayt_eski90": 3466999785}, {"ad": "2026-27", "bayt": 178335084131, "adet": 52, "bayt_eski90": 0}, {"ad": "YDS Publishing", "bayt": 91174900627, "adet": 4785, "bayt_eski90": 83720537444}, {"ad": "2025 - Mutlu", "bayt": 85094618507, "adet": 9536, "bayt_eski90": 75598922297}, {"ad": "Twister", "bayt": 70899934973, "adet": 5687, "bayt_eski90": 69082571502}, {"ad": "2026 - YDS İlkokul", "bayt": 51533097027, "adet": 77, "bayt_eski90": 19628703918}, {"ad": "Hız ve Renk Videolar", "bayt": 38602062573, "adet": 32, "bayt_eski90": 36044788788}, {"ad": "2025 - Multibem", "bayt": 33481481458, "adet": 572, "bayt_eski90": 33481481458}, {"ad": "2025 - Günay-WhyNot", "bayt": 30439678905, "adet": 1378, "bayt_eski90": 15019463116}, {"ad": "Windows Makine Yedeği", "bayt": 28776097117, "adet": 22, "bayt_eski90": 2086639146}, {"ad": "Web", "bayt": 28106216169, "adet": 39907, "bayt_eski90": 28106216169}], "ortak_kismi_adet": 150743, "olcum_hatasi": [], "ad_cakismasi": ["UpdraftPlus"], "okuma": ["Çöp kutusu 399 GB kotadan düşüyor. Boşaltmak anında yer açar; risk yok. Google çöpü 30 günde kendisi de siler.", "Arşiv/Hafıza Kartları - Mustafa Şener 555 GB: 2023 kamera videoları (.insv), 24.12.2023'ten beri dokunulmamış. Senin klasörlerindeki en büyük tek kalem; iş değil, kişisel karar.", "Ortak en az 2,0 TB ve 150 bin dosya (kısmi sayım). İmpark ve Web alt klasörleri ağır. Paylaşımlı ve canlı; 90 gün kuralı burada uygulanmaz.", "backups/revizyon 50,8 GB: günlük tar yedekleri 17.08'de durmuş, 31,8 GB'ı 90 günden eski. 90 gün kuralının ilk adayı.", "UpdraftPlus 14,9 GB: wedding WordPress yedekleri (2023–09.2025). Siteler statik CF'ye taşındı; yedeklerin işi bitti.", "Kökte 273 dosya, 37 GB. 177'si Google Docs iş tablosu (canlı, dokunma). 13 ISO (Uçan Balık, Tudem, Stema; 04.09.2026) 28 GB ve 2 Twister paketi 2,9 GB köke bırakılmış: klasöre taşı ya da sil.", "ETKİNLİK-YAYINLANDI 2025 11,8 GB: Twister ve Flashy proje zip'leri (09–10.2025). Yayınlandıysa arşiv kararı senin.", "Yedek 19,5 GB (ydspublishing-YKS-DIL soru görselleri, 27.10) ve srv21-arsiv 20,5 GB bugünün işi; taze, kalır.", "legna paylaşılan klasör 8,1 GB mustafayds hesabının; senin kotanı kullanmıyor.", "90 gün kuralı önerisi: yalnız makine yedekleri (srv21-arsiv, backups, revizyon-backup, proback*, UpdraftPlus). Bugün ≈ 47 GB düşer, ileride birikim durur. Uygulama: srv21'de günlük rclone işi, önce kuru koşu."]};
+const GB = 1024 ** 3, TB = 1024 ** 4;
+const ADAYLAR = new Set(["srv21-arsiv","backups","revizyon-backup","proback","proback-backup","proback-kurtarma","UpdraftPlus"]);
+const fmt = (n, d=1) => n.toLocaleString("tr-TR", {minimumFractionDigits:d, maximumFractionDigits:d});
+const gb = b => fmt((b||0)/GB, (b||0)/GB >= 100 ? 0 : 1);
+const tb = b => fmt((b||0)/TB, 2);
+const adet = n => (n||0).toLocaleString("tr-TR");
+const el = (t, cls, txt) => { const e = document.createElement(t); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; };
+
+document.getElementById("zaman").textContent = OZET.olcum_zamani || "";
+
+// KPI
+const A = OZET.about || {};
+const copB = (OZET.cop && OZET.cop.bytes) || A.trashed || 0;
+const kpis = [
+  ["Kota", tb(A.total), "TB"],
+  ["Drive dosyaları", tb(Math.max((A.used||0) - (A.trashed||0), 0)), "TB"],
+  ["Çöp kutusu", gb(A.trashed), "GB"],
+  ["Gmail + Fotoğraflar", tb(A.other), "TB"],
+  ["Boş", gb(A.free), "GB"],
+];
+const kpiEl = document.getElementById("kpi");
+for (const [l, v, u] of kpis) {
+  const k = el("div", "kart");
+  k.append(el("span", "etiket", l));
+  const d = el("div", "deger", v); d.append(el("span", "birim", u));
+  k.append(d);
+  kpiEl.append(k);
+}
+
+// Kota çubuğu: Drive dosyaları (dolu − çöp), çöp, Gmail+Foto, boş
+const driveDosya = Math.max((A.used||0) - (A.trashed||0), 0);
+const kotaParca = [
+  ["Drive dosyaları", driveDosya, "var(--kota-dolu)"],
+  ["Çöp kutusu", A.trashed||0, "var(--kota-cop)"],
+  ["Gmail + Fotoğraflar", A.other||0, "var(--kota-diger)"],
+  ["Boş", A.free||0, "var(--kota-bos)"],
+];
+const kc = document.getElementById("kota-cubuk"), kl = document.getElementById("kota-lejant");
+const kotaTop = kotaParca.reduce((s, p) => s + p[1], 0) || 1;
+for (const [l, b, c] of kotaParca) {
+  const s = el("span"); s.style.width = (b / kotaTop * 100) + "%"; s.style.background = c; s.title = `${l}: ${gb(b)} GB`;
+  kc.append(s);
+  const li = el("span"); const i = el("i"); i.style.background = c; li.append(i, `${l} · ${gb(b)} GB`); kl.append(li);
+}
+document.getElementById("kota-not").textContent = `Toplam ${tb(A.total)} TB. Çöp kutusu kotadan düşer; boşaltınca ${gb(A.trashed)} GB anında geri gelir.`;
+
+// Kök klasörler
+const K = OZET.klasorler || [];
+const kok = OZET.kok || {bayt:0};
+const satirlar = [...K, {...kok, ad: "(kök dosyaları)", kaynak: "tam"}].filter(d => (d.bayt||0) > 0).sort((a,b) => (b.bayt||0)-(a.bayt||0));
+const enBuyuk = satirlar[0] ? satirlar[0].bayt : 1;
+const listelenen = satirlar.reduce((s,d)=>s+(d.bayt||0),0);
+{
+  const hat = OZET.olcum_hatasi || [];
+  const cak = OZET.ad_cakismasi || [];
+  const ortakK = K.find(d => d.ad === "Ortak" && d.kaynak === "kismi");
+  const yarim = K.filter(d => d.kaynak === "kismi" && d.ad !== "Ortak").map(d => d.ad);
+  let not = `${K.length} klasör + kök dosyaları, toplam ${gb(listelenen)} GB listelendi.`;
+  if (ortakK) not += ` Ortak: kısmi listeden alt sınır (tam sayım Drive istek sınırına takıldı); paylaşımlı klasör, içindeki dosyaların bir kısmı başkalarının kotasında.`;
+  if (yarim.length) not += ` Yarım ölçüldü: ${yarim.join(", ")}.`;
+  if (hat.length) not += ` Ölçülemedi: ${hat.join(", ")}.`;
+  if (cak.length) not += ` Aynı adlı ikinci klasör ayrı ölçülemedi: ${cak.join(", ")}.`;
+  document.getElementById("klasor-not").textContent = not;
+}
+
+const ip = document.getElementById("ipucu");
+function ipucuGoster(ev, html) { ip.innerHTML = ""; ip.append(html); ip.style.display = "block"; ipucuTasi(ev); }
+function ipucuTasi(ev) { const x = Math.min(ev.clientX + 14, window.innerWidth - ip.offsetWidth - 8); const y = ev.clientY + 16; ip.style.left = x + "px"; ip.style.top = y + "px"; }
+function ipucuGizle() { ip.style.display = "none"; }
+
+function ipucuIcerik(d) {
+  const f = document.createDocumentFragment();
+  f.append(el("b", null, d.ad)); f.append(document.createElement("br"));
+  f.append(`${gb(d.bayt)} GB · ${adet(d.adet)} dosya`);
+  if (d.bayt_eski90 !== null && d.bayt_eski90 !== undefined) {
+    const r = [["var(--eski)", "90 günden eski", d.bayt_eski90], ["var(--orta)", "30–90 gün", d.bayt_orta], ["var(--yeni)", "30 günden yeni", d.bayt_yeni30]];
+    for (const [c, l, b] of r) { f.append(document.createElement("br")); const k = el("span", "k"); k.style.background = c; f.append(k, `${gb(b)} GB ${l}`); }
+    if (d.en_yeni) { f.append(document.createElement("br")); f.append(`son değişiklik ${d.en_yeni.split("-").reverse().join(".")}`); }
+  } else { f.append(document.createElement("br")); f.append("yaş dağılımı ölçülmedi (yalnız boyut)"); }
+  return f;
+}
+
+const cubuklar = document.getElementById("cubuklar");
+for (const d of satirlar) {
+  const s = el("div", "satir");
+  const ad = el("div", "ad", d.ad);
+  const not = [];
+  if (ADAYLAR.has(d.ad)) not.push("arşiv");
+  if (d.ad === "Ortak") not.push("paylaşımlı");
+  if (d.gdocs) not.push(`${adet(d.gdocs)} Google Docs`);
+  if (not.length) ad.append(el("small", null, not.join(" · ")));
+  const iz = el("div", "iz");
+  const w = Math.max((d.bayt||0) / enBuyuk * 100, 0.6);
+  iz.style.setProperty("--w", w + "%");
+  const parcalar = (d.bayt_eski90 === null || d.bayt_eski90 === undefined)
+    ? [[d.bayt, "var(--kota-diger)"]]
+    : [[d.bayt_eski90, "var(--eski)"], [d.bayt_orta, "var(--orta)"], [d.bayt_yeni30, "var(--yeni)"]];
+  const dolu = parcalar.filter(p => (p[0]||0) > 0);
+  dolu.forEach(([b, c], i) => {
+    const seg = el("span", "seg" + (i === dolu.length - 1 ? " son" : "") + (dolu.length === 1 ? " tek" : ""));
+    seg.style.width = `calc(${w}% * ${(b||0) / (d.bayt||1)})`; seg.style.background = c;
+    iz.append(seg);
+  });
+  const deger = el("span", "deger", `${gb(d.bayt)} GB`);
+  iz.append(deger);
+  const hedef = el("div", "hedef"); hedef.tabIndex = 0; hedef.setAttribute("aria-label", `${d.ad}: ${gb(d.bayt)} GB`);
+  hedef.addEventListener("mouseenter", ev => ipucuGoster(ev, ipucuIcerik(d)));
+  hedef.addEventListener("mousemove", ipucuTasi);
+  hedef.addEventListener("mouseleave", ipucuGizle);
+  hedef.addEventListener("focus", ev => { const r = hedef.getBoundingClientRect(); ipucuGoster({clientX: r.left + 20, clientY: r.top}, ipucuIcerik(d)); });
+  hedef.addEventListener("blur", ipucuGizle);
+  iz.append(hedef);
+  s.append(ad, iz);
+  cubuklar.append(s);
+}
+
+// Tablo görünümü
+const tablo = document.getElementById("tablo");
+{
+  const t = el("table"); const thead = el("thead"); const tr = el("tr");
+  for (const [h, n] of [["Klasör",0],["GB",1],["Dosya",1],["90 günden eski GB",1],["30–90 gün GB",1],["30 günden yeni GB",1],["Son değişiklik",0]]) { const th = el("th", n ? "n" : null, h); tr.append(th); }
+  thead.append(tr); t.append(thead);
+  const tb_ = el("tbody");
+  for (const d of satirlar) {
+    const r = el("tr");
+    const yok = d.bayt_eski90 === null || d.bayt_eski90 === undefined;
+    const hücreler = [[d.ad,0],[gb(d.bayt),1],[adet(d.adet),1],[yok?"—":gb(d.bayt_eski90),1],[yok?"—":gb(d.bayt_orta),1],[yok?"—":gb(d.bayt_yeni30),1],[d.en_yeni ? d.en_yeni.split("-").reverse().join(".") : "—",0]];
+    for (const [v, n] of hücreler) r.append(el("td", n ? "n" : null, v));
+    tb_.append(r);
+  }
+  t.append(tb_); tablo.append(t);
+}
+const bC = document.getElementById("b-cubuk"), bT = document.getElementById("b-tablo");
+function gorunum(tabloMu) {
+  cubuklar.classList.toggle("gizli", tabloMu); tablo.classList.toggle("gizli", !tabloMu);
+  bC.setAttribute("aria-pressed", String(!tabloMu)); bT.setAttribute("aria-pressed", String(tabloMu));
+  try { localStorage.setItem("drive-gorunum", tabloMu ? "tablo" : "cubuk"); } catch (e) {}
+}
+bC.addEventListener("click", () => gorunum(false)); bT.addEventListener("click", () => gorunum(true));
+try { if (localStorage.getItem("drive-gorunum") === "tablo") gorunum(true); } catch (e) {}
+
+// 90 gün adayları
+{
+  const adaylar = K.filter(d => ADAYLAR.has(d.ad) && (d.bayt||0) > 0).sort((a,b)=>(b.bayt_eski90||0)-(a.bayt_eski90||0));
+  const eskiTop = adaylar.reduce((s,d)=>s+(d.bayt_eski90||0),0);
+  const top = adaylar.reduce((s,d)=>s+(d.bayt||0),0);
+  document.getElementById("aday-toplam").textContent = `${gb(eskiTop)} GB 90 günden eski · ${adaylar.length} klasörde toplam ${gb(top)} GB`;
+  const t = el("table"); const tr = el("tr");
+  for (const [h,n] of [["Klasör",0],["GB",1],["90 günden eski GB",1],["Son değişiklik",0]]) tr.append(el("th", n?"n":null, h));
+  const th = el("thead"); th.append(tr); t.append(th);
+  const body = el("tbody");
+  for (const d of adaylar) {
+    const r = el("tr");
+    r.append(el("td", null, d.ad), el("td","n",gb(d.bayt)), el("td","n", d.bayt_eski90==null?"—":gb(d.bayt_eski90)), el("td", null, d.en_yeni ? d.en_yeni.split("-").reverse().join(".") : "—"));
+    body.append(r);
+  }
+  t.append(body); document.getElementById("aday-tablo").append(t);
+}
+
+// Kök dosyaları
+{
+  const kb = OZET.kok_buyuk || [];
+  document.getElementById("kok-not").textContent = `Kökte ${adet(kok.adet)} dosya, ${gb(kok.bayt)} GB (${adet(kok.gdocs)} tanesi boyutsuz Google Docs). En büyük ${kb.length} tanesi:`;
+  const t = el("table"); const tr = el("tr");
+  for (const [h,n] of [["Dosya",0],["GB",1],["Tarih",0]]) tr.append(el("th", n?"n":null, h));
+  const th = el("thead"); th.append(tr); t.append(th);
+  const body = el("tbody");
+  for (const f of kb) { const r = el("tr"); r.append(el("td", null, f.ad), el("td","n", gb(f.bayt)), el("td", null, f.tarih ? f.tarih.split("-").reverse().join(".") : "—")); body.append(r); }
+  t.append(body); document.getElementById("kok-tablo").append(t);
+}
+
+// Ortak alt klasörler (kısmi)
+{
+  const oa = OZET.ortak_alt || [];
+  const ortak = K.find(d => d.ad === "Ortak");
+  document.getElementById("ortak-not").textContent = ortak ? `tamamı ${gb(ortak.bayt)} GB · ${adet(ortak.adet)} dosya` : "";
+  document.getElementById("ortak-uyari").textContent = `Alt klasör dökümü kısmi listeden (${adet(OZET.ortak_kismi_adet)} dosya; Drive istek sınırı tam listelemeyi kesti). Çubuklar alt sınırdır, tam değeri değil.`;
+  const oc = document.getElementById("ortak-cubuklar");
+  const enB = oa[0] ? oa[0].bayt : 1;
+  for (const d of oa) {
+    const s = el("div", "satir");
+    const ad = el("div", "ad", d.ad); ad.append(el("small", null, `${adet(d.adet)} dosya`));
+    const iz = el("div", "iz"); const w = Math.max(d.bayt / enB * 100, 0.6); iz.style.setProperty("--w", w + "%");
+    const e = el("span", "seg"); e.style.width = `calc(${w}% * ${d.bayt_eski90 / (d.bayt||1)})`; e.style.background = "var(--eski)";
+    const y = el("span", "seg son"); y.style.width = `calc(${w}% * ${(d.bayt - d.bayt_eski90) / (d.bayt||1)})`; y.style.background = "var(--kota-diger)";
+    if (d.bayt_eski90 <= 0) { y.classList.add("tek"); iz.append(y); } else if (d.bayt - d.bayt_eski90 <= 0) { e.classList.add("tek"); iz.append(e); } else iz.append(e, y);
+    iz.append(el("span", "deger", `${gb(d.bayt)} GB`));
+    const hedef = el("div", "hedef"); hedef.tabIndex = 0;
+    const ic = () => { const f = document.createDocumentFragment(); f.append(el("b", null, "Ortak/" + d.ad), document.createElement("br"), `${gb(d.bayt)} GB · ${adet(d.adet)} dosya`, document.createElement("br"), `${gb(d.bayt_eski90)} GB 90 günden eski (kısmi)`); return f; };
+    hedef.addEventListener("mouseenter", ev => ipucuGoster(ev, ic())); hedef.addEventListener("mousemove", ipucuTasi); hedef.addEventListener("mouseleave", ipucuGizle);
+    hedef.addEventListener("focus", () => { const r = hedef.getBoundingClientRect(); ipucuGoster({clientX: r.left + 20, clientY: r.top}, ic()); }); hedef.addEventListener("blur", ipucuGizle);
+    iz.append(hedef); s.append(ad, iz); oc.append(s);
+  }
+}
+
+// Okuma maddeleri
+{
+  const ul = document.getElementById("okuma");
+  const maddeler = OZET.okuma || [];
+  for (const m of maddeler) ul.append(el("li", null, m));
+}
+</script>
+</body>
+</html>

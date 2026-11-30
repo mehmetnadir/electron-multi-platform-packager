@@ -1,0 +1,646 @@
+{
+ "olcum_zamani": "30.10.2026 23:45",
+ "about": {
+  "total": 5497558138880,
+  "used": 3301156237653,
+  "trashed": 428290369521,
+  "other": 1245401580551,
+  "free": 951000320676
+ },
+ "cop": {},
+ "klasorler": [
+  {
+   "bayt": 2162702446782,
+   "adet": 150743,
+   "bayt_eski90": 525490258891,
+   "adet_eski90": 90915,
+   "bayt_orta": 1462857357044,
+   "bayt_yeni30": 174354830847,
+   "adet_yeni30": 1430,
+   "gdocs": 3,
+   "en_yeni": "2026-10-23",
+   "en_eski": "1979-12-31",
+   "kaynak": "kismi",
+   "ad": "Ortak"
+  },
+  {
+   "bayt": 596160457604,
+   "adet": 455,
+   "bayt_eski90": 596160457604,
+   "adet_eski90": 455,
+   "bayt_orta": 0,
+   "bayt_yeni30": 0,
+   "adet_yeni30": 0,
+   "gdocs": 9,
+   "en_yeni": "2026-06-11",
+   "en_eski": "2017-08-29",
+   "kaynak": "tam",
+   "ad": "Arşiv"
+  },
+  {
+   "bayt": 54697779580,
+   "adet": 160,
+   "bayt_eski90": 34107097632,
+   "adet_eski90": 66,
+   "bayt_orta": 20526875057,
+   "bayt_yeni30": 63806891,
+   "adet_yeni30": 30,
+   "gdocs": 0,
+   "en_yeni": "2026-10-30",
+   "en_eski": "2026-06-29",
+   "kaynak": "tam",
+   "ad": "backups"
+  },
+  {
+   "bayt": 35017667049,
+   "adet": 5520,
+   "bayt_eski90": 35017667049,
+   "adet_eski90": 5520,
+   "bayt_orta": 0,
+   "bayt_yeni30": 0,
+   "adet_yeni30": 0,
+   "gdocs": 0,
+   "en_yeni": "2023-02-26",
+   "en_eski": "2023-02-26",
+   "kaynak": "tam",
+   "ad": "Fotoğraflar"
+  },
+  {
+   "bayt": 22001928550,
+   "adet": 41,
+   "bayt_eski90": 0,
+   "adet_eski90": 0,
+   "bayt_orta": 1017976031,
+   "bayt_yeni30": 20983952519,
+   "adet_yeni30": 40,
+   "gdocs": 0,
+   "en_yeni": "2026-10-30",
+   "en_eski": "2026-08-30",
+   "kaynak": "tam",
+   "ad": "srv21-arsiv"
+  },
+  {
+   "bayt": 20938811778,
+   "adet": 10428,
+   "bayt_eski90": 0,
+   "adet_eski90": 0,
+   "bayt_orta": 0,
+   "bayt_yeni30": 20938811778,
+   "adet_yeni30": 10428,
+   "gdocs": 0,
+   "en_yeni": "2026-10-27",
+   "en_eski": "2026-10-22",
+   "kaynak": "tam",
+   "ad": "Yedek"
+  },
+  {
+   "bayt": 18515909083,
+   "adet": 5709,
+   "bayt_eski90": 18515909083,
+   "adet_eski90": 5709,
+   "bayt_orta": 0,
+   "bayt_yeni30": 0,
+   "adet_yeni30": 0,
+   "gdocs": 0,
+   "en_yeni": "2025-10-17",
+   "en_eski": "1993-10-04",
+   "kaynak": "tam",
+   "ad": "Yedek Programlar"
+  },
+  {
+   "bayt": 15981474806,
+   "adet": 420,
+   "bayt_eski90": 15981474806,
+   "adet_eski90": 420,
+   "bayt_orta": 0,
+   "bayt_yeni30": 0,
+   "adet_yeni30": 0,
+   "gdocs": 0,
+   "en_yeni": "2025-09-09",
+   "en_eski": "2019-02-17",
+   "kaynak": "tam",
+   "ad": "UpdraftPlus"
+  },
+  {
+   "bayt": 12661801304,
+   "adet": 16,
+   "bayt_eski90": 12661801304,
+   "adet_eski90": 16,
+   "bayt_orta": 0,
+   "bayt_yeni30": 0,
+   "adet_yeni30": 0,
+   "gdocs": 0,
+   "en_yeni": "2025-10-24",
+   "en_eski": "2025-09-01",
+   "kaynak": "tam",
+   "ad": "ETKİNLİK-YAYINLANDI 2025"
+  },
+  {
+   "bayt": 8066891476,
+   "adet": 1649,
+   "bayt_eski90": 8066891476,
+   "adet_eski90": 1649,
+   "bayt_orta": 0,
+   "bayt_yeni30": 0,
+   "adet_yeni30": 0,
+   "gdocs": 0,
+   "en_yeni": "2023-12-07",
+   "en_eski": "2019-02-27",
+   "kaynak": "tam",
+   "ad": "legna paylaşılan klasör"
+  },
+  {
+   "bayt": 7469937351,
+   "adet": 347,
+   "bayt_eski90": 7469937351,
+   "adet_eski90": 346,
+   "bayt_orta": 0,
+   "bayt_yeni30": 0,
+   "adet_yeni30": 1,
+   "gdocs": 3,
+   "en_yeni": "2026-10-15",
+   "en_eski": "2013-09-25",
+   "kaynak": "tam",
+   "ad": "Filika Creative"
+  },
+  {
+   "bayt": 7175337840,
+   "adet": 646,
+   "bayt_eski90": 0,
+   "adet_eski90": 0,
+   "bayt_orta": 4601991176,
+   "bayt_yeni30": 2573346664,
+   "adet_yeni30": 232,
+   "gdocs": 0,
+   "en_yeni": "2026-10-30",
+   "en_eski": "2026-08-02",
+   "kaynak": "tam",
+   "ad": "revizyon-backup"
+  },
+  {
+   "bayt": 3843161135,
+   "adet": 1749,
+   "bayt_eski90": 3843161135,
+   "adet_eski90": 1748,
+   "bayt_orta": 0,
+   "bayt_yeni30": 0,
+   "adet_yeni30": 1,
+   "gdocs": 12,
+   "en_yeni": "2026-10-22",
+   "en_eski": "2017-06-02",
+   "kaynak": "tam",
+   "ad": "Yds Publishing"
+  },
+  {
+   "bayt": 3465259822,
+   "adet": 31,
+   "bayt_eski90": 3380021288,
+   "adet_eski90": 25,
+   "bayt_orta": 85238534,
+   "bayt_yeni30": 0,
+   "adet_yeni30": 1,
+   "gdocs": 16,
+   "en_yeni": "2026-10-13",
+   "en_eski": "2026-02-13",
+   "kaynak": "tam",
+   "ad": "Google Meet"
+  },
+  {
+   "bayt": 858688365,
+   "adet": 53,
+   "bayt_eski90": 858688365,
+   "adet_eski90": 53,
+   "bayt_orta": 0,
+   "bayt_yeni30": 0,
+   "adet_yeni30": 0,
+   "gdocs": 0,
+   "en_yeni": "2024-10-15",
+   "en_eski": "2023-06-20",
+   "kaynak": "tam",
+   "ad": "3.Sınıf"
+  },
+  {
+   "bayt": 494198888,
+   "adet": 61,
+   "bayt_eski90": 494198888,
+   "adet_eski90": 61,
+   "bayt_orta": 0,
+   "bayt_yeni30": 0,
+   "adet_yeni30": 0,
+   "gdocs": 0,
+   "en_yeni": "2024-10-15",
+   "en_eski": "2023-06-20",
+   "kaynak": "tam",
+   "ad": "2.Sınıf"
+  },
+  {
+   "bayt": 485626030,
+   "adet": 3,
+   "bayt_eski90": 485626030,
+   "adet_eski90": 3,
+   "bayt_orta": 0,
+   "bayt_yeni30": 0,
+   "adet_yeni30": 0,
+   "gdocs": 0,
+   "en_yeni": "2024-09-12",
+   "en_eski": "2024-09-12",
+   "kaynak": "tam",
+   "ad": "KADİR (Nadir)"
+  },
+  {
+   "bayt": 393409696,
+   "adet": 2,
+   "bayt_eski90": 0,
+   "adet_eski90": 0,
+   "bayt_orta": 393409696,
+   "bayt_yeni30": 0,
+   "adet_yeni30": 0,
+   "gdocs": 0,
+   "en_yeni": "2026-08-24",
+   "en_eski": "2026-08-23",
+   "kaynak": "tam",
+   "ad": "İş Takip"
+  },
+  {
+   "bayt": 140548199,
+   "adet": 87,
+   "bayt_eski90": 140548199,
+   "adet_eski90": 87,
+   "bayt_orta": 0,
+   "bayt_yeni30": 0,
+   "adet_yeni30": 0,
+   "gdocs": 0,
+   "en_yeni": "2024-03-25",
+   "en_eski": "2024-03-22",
+   "kaynak": "tam",
+   "ad": "Demirbaş Listesi Tespit Formu (File responses)"
+  },
+  {
+   "bayt": 64374693,
+   "adet": 34,
+   "bayt_eski90": 19514080,
+   "adet_eski90": 32,
+   "bayt_orta": 44860613,
+   "bayt_yeni30": 0,
+   "adet_yeni30": 0,
+   "gdocs": 2,
+   "en_yeni": "2026-09-29",
+   "en_eski": "2025-08-16",
+   "kaynak": "tam",
+   "ad": "Google AI Studio"
+  },
+  {
+   "bayt": 30295861,
+   "adet": 203,
+   "bayt_eski90": 22980414,
+   "adet_eski90": 32,
+   "bayt_orta": 6669253,
+   "bayt_yeni30": 646194,
+   "adet_yeni30": 77,
+   "gdocs": 0,
+   "en_yeni": "2026-10-30",
+   "en_eski": "2026-03-17",
+   "kaynak": "kismi",
+   "ad": "proback"
+  },
+  {
+   "bayt": 27550923,
+   "adet": 40,
+   "bayt_eski90": 27550923,
+   "adet_eski90": 40,
+   "bayt_orta": 0,
+   "bayt_yeni30": 0,
+   "adet_yeni30": 0,
+   "gdocs": 0,
+   "en_yeni": "2021-07-01",
+   "en_eski": "2021-06-23",
+   "kaynak": "tam",
+   "ad": "Nadir Arslan - Pixy Love Reklam Doneleri (Nadir)"
+  },
+  {
+   "bayt": 8909128,
+   "adet": 50,
+   "bayt_eski90": 8909128,
+   "adet_eski90": 50,
+   "bayt_orta": 0,
+   "bayt_yeni30": 0,
+   "adet_yeni30": 0,
+   "gdocs": 41,
+   "en_yeni": "2026-02-11",
+   "en_eski": "2016-10-04",
+   "kaynak": "tam",
+   "ad": "Gerekli Olmayabilir"
+  },
+  {
+   "bayt": 1118223,
+   "adet": 9,
+   "bayt_eski90": 1118223,
+   "adet_eski90": 9,
+   "bayt_orta": 0,
+   "bayt_yeni30": 0,
+   "adet_yeni30": 0,
+   "gdocs": 0,
+   "en_yeni": "2026-06-21",
+   "en_eski": "2026-04-25",
+   "kaynak": "tam",
+   "ad": "Chrome'dan kaydedildi"
+  },
+  {
+   "bayt": 136786,
+   "adet": 5,
+   "bayt_eski90": 136786,
+   "adet_eski90": 5,
+   "bayt_orta": 0,
+   "bayt_yeni30": 0,
+   "adet_yeni30": 0,
+   "gdocs": 0,
+   "en_yeni": "2026-06-09",
+   "en_eski": "2026-05-29",
+   "kaynak": "tam",
+   "ad": "ads-ai"
+  },
+  {
+   "bayt": 134522,
+   "adet": 5,
+   "bayt_eski90": 134522,
+   "adet_eski90": 5,
+   "bayt_orta": 0,
+   "bayt_yeni30": 0,
+   "adet_yeni30": 0,
+   "gdocs": 0,
+   "en_yeni": "2025-10-28",
+   "en_eski": "2025-10-27",
+   "kaynak": "tam",
+   "ad": "packager-config"
+  },
+  {
+   "bayt": 31114,
+   "adet": 14,
+   "bayt_eski90": 31114,
+   "adet_eski90": 14,
+   "bayt_orta": 0,
+   "bayt_yeni30": 0,
+   "adet_yeni30": 0,
+   "gdocs": 0,
+   "en_yeni": "2026-07-07",
+   "en_eski": "2026-05-21",
+   "kaynak": "tam",
+   "ad": "proback-backup"
+  },
+  {
+   "bayt": 18397,
+   "adet": 20,
+   "bayt_eski90": 18397,
+   "adet_eski90": 20,
+   "bayt_orta": 0,
+   "bayt_yeni30": 0,
+   "adet_yeni30": 0,
+   "gdocs": 0,
+   "en_yeni": "2019-05-01",
+   "en_eski": "2015-06-09",
+   "kaynak": "tam",
+   "ad": "Notepad++"
+  },
+  {
+   "bayt": 1454,
+   "adet": 1,
+   "bayt_eski90": 0,
+   "adet_eski90": 0,
+   "bayt_orta": 1454,
+   "bayt_yeni30": 0,
+   "adet_yeni30": 0,
+   "gdocs": 0,
+   "en_yeni": "2026-08-22",
+   "en_eski": "2026-08-22",
+   "kaynak": "tam",
+   "ad": "proback-kurtarma"
+  },
+  {
+   "bayt": 0,
+   "adet": 0,
+   "bayt_eski90": 0,
+   "adet_eski90": 0,
+   "bayt_orta": 0,
+   "bayt_yeni30": 0,
+   "adet_yeni30": 0,
+   "gdocs": 0,
+   "en_yeni": "",
+   "en_eski": "",
+   "kaynak": "tam",
+   "ad": "Ekran Görüntüleri"
+  },
+  {
+   "bayt": 0,
+   "adet": 0,
+   "bayt_eski90": 0,
+   "adet_eski90": 0,
+   "bayt_orta": 0,
+   "bayt_yeni30": 0,
+   "adet_yeni30": 0,
+   "gdocs": 0,
+   "en_yeni": "",
+   "en_eski": "",
+   "kaynak": "tam",
+   "ad": "logos"
+  },
+  {
+   "bayt": 0,
+   "adet": 0,
+   "bayt_eski90": 0,
+   "adet_eski90": 0,
+   "bayt_orta": 0,
+   "bayt_yeni30": 0,
+   "adet_yeni30": 0,
+   "gdocs": 0,
+   "en_yeni": "",
+   "en_eski": "",
+   "kaynak": "tam",
+   "ad": "İmpark Kitap Tanımlama (File responses)"
+  }
+ ],
+ "kok": {
+  "bayt": 40151054637,
+  "adet": 273,
+  "bayt_eski90": 9796184746,
+  "adet_eski90": 217,
+  "bayt_orta": 30354869891,
+  "bayt_yeni30": 0,
+  "adet_yeni30": 28,
+  "gdocs": 177,
+  "en_yeni": "2026-10-30",
+  "en_eski": "2020-03-14",
+  "ad": "(kök dosyaları)",
+  "kaynak": "tam"
+ },
+ "kok_buyuk": [
+  {
+   "ad": "Ucan_Balik_Erken_Ogrenme_60+.iso",
+   "bayt": 3134038016,
+   "tarih": "2026-09-04",
+   "yas": 56
+  },
+  {
+   "ad": "Tudem_Okuma_Yazma__2023.iso",
+   "bayt": 2765907968,
+   "tarih": "2026-09-04",
+   "yas": 56
+  },
+  {
+   "ad": "Stema_Erken_Ogrenme__2023.iso",
+   "bayt": 2524305408,
+   "tarih": "2026-09-04",
+   "yas": 56
+  },
+  {
+   "ad": "Ucan_Balik_Erken_Ogrenme_48+.iso",
+   "bayt": 2492983296,
+   "tarih": "2026-09-04",
+   "yas": 56
+  },
+  {
+   "ad": "UcanBalık60+_2023.iso",
+   "bayt": 2419982336,
+   "tarih": "2026-09-04",
+   "yas": 56
+  },
+  {
+   "ad": "Tudem-Okuma-Yazma.iso",
+   "bayt": 2380048384,
+   "tarih": "2026-09-04",
+   "yas": 56
+  },
+  {
+   "ad": "Ucan-Balik_48+.iso",
+   "bayt": 2225043456,
+   "tarih": "2026-09-04",
+   "yas": 56
+  },
+  {
+   "ad": "Ucan-Balik_60+.iso",
+   "bayt": 2204473344,
+   "tarih": "2026-09-04",
+   "yas": 56
+  },
+  {
+   "ad": "UcanBalik48+_2023.iso",
+   "bayt": 2174998528,
+   "tarih": "2026-09-04",
+   "yas": 56
+  },
+  {
+   "ad": "Renkli-Dunyalar.iso",
+   "bayt": 2119821312,
+   "tarih": "2026-09-04",
+   "yas": 56
+  },
+  {
+   "ad": "Ucan-Balik_36+.iso",
+   "bayt": 2058123264,
+   "tarih": "2026-09-04",
+   "yas": 56
+  },
+  {
+   "ad": "UcanBalik_36+_2023.iso",
+   "bayt": 2026301440,
+   "tarih": "2026-09-04",
+   "yas": 56
+  },
+  {
+   "ad": "Bloktest_Okuma_Yazma_2023.iso",
+   "bayt": 1828714496,
+   "tarih": "2026-09-04",
+   "yas": 56
+  },
+  {
+   "ad": "TWISTER-GRADE-3---SET.exe",
+   "bayt": 1617002616,
+   "tarih": "2025-10-22",
+   "yas": 373
+  },
+  {
+   "ad": "TWISTER8_0083565_NE.rar",
+   "bayt": 1491243459,
+   "tarih": "2025-09-24",
+   "yas": 401
+  }
+ ],
+ "ortak_alt": [
+  {
+   "ad": "İmpark",
+   "bayt": 925919118105,
+   "adet": 57600,
+   "bayt_eski90": 6110224381
+  },
+  {
+   "ad": "Nego Video Projesi 2",
+   "bayt": 421893934539,
+   "adet": 1594,
+   "bayt_eski90": 3466999785
+  },
+  {
+   "ad": "2026-27",
+   "bayt": 178335084131,
+   "adet": 52,
+   "bayt_eski90": 0
+  },
+  {
+   "ad": "YDS Publishing",
+   "bayt": 91174900627,
+   "adet": 4785,
+   "bayt_eski90": 83720537444
+  },
+  {
+   "ad": "2025 - Mutlu",
+   "bayt": 85094618507,
+   "adet": 9536,
+   "bayt_eski90": 75598922297
+  },
+  {
+   "ad": "Twister",
+   "bayt": 70899934973,
+   "adet": 5687,
+   "bayt_eski90": 69082571502
+  },
+  {
+   "ad": "2026 - YDS İlkokul",
+   "bayt": 51533097027,
+   "adet": 77,
+   "bayt_eski90": 19628703918
+  },
+  {
+   "ad": "Hız ve Renk Videolar",
+   "bayt": 38602062573,
+   "adet": 32,
+   "bayt_eski90": 36044788788
+  },
+  {
+   "ad": "2025 - Multibem",
+   "bayt": 33481481458,
+   "adet": 572,
+   "bayt_eski90": 33481481458
+  },
+  {
+   "ad": "2025 - Günay-WhyNot",
+   "bayt": 30439678905,
+   "adet": 1378,
+   "bayt_eski90": 15019463116
+  },
+  {
+   "ad": "Windows Makine Yedeği",
+   "bayt": 28776097117,
+   "adet": 22,
+   "bayt_eski90": 2086639146
+  },
+  {
+   "ad": "Web",
+   "bayt": 28106216169,
+   "adet": 39907,
+   "bayt_eski90": 28106216169
+  }
+ ],
+ "ortak_kismi_adet": 150743,
+ "olcum_hatasi": [],
+ "ad_cakismasi": [
+  "UpdraftPlus"
+ ]
+}

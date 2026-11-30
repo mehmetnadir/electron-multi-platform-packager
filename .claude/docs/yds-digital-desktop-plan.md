@@ -82,6 +82,33 @@ Açık kitap ders sırasında değişmez; yeni sürüm kitap yeniden açılınca
 ```
 Kabuk güncellemesi ayrı kanaldır: imzalı `kabuk/surum.json` → kurulum dosyası → Authenticode + ed25519 → sessiz kurulum.
 
+**Durum 27.10 (0.7.2 yayını):** kanal `cdn.ydspublishing.com/guncelleme/kutuphane/{yds,gold}/` — `latest.yml` (Windows,
+Authenticode imzalı Setup) · `latest-linux.yml` (AppImage) · `latest-mac.yml` (universal zip + dmg, Developer ID + noter +
+damga); üçü de ed25519 `.sig` ile; 21.10'dan beri 0.7.0'da kalan manifestler 0.7.2'ye geçti (yayın hattı: `araclar/yayin.js
+--platform`, `win-imza-sonrasi.js`, `mac-dmg-noter.sh`, `build/installer.nsh` kuruluysa kurmadan açar). Uygulama (0.7.1+)
+açılışta ve 6 saatte bir manifesti okur, indirir, "Yeni sürüm hazır" şeridi + bir OS bildirimi; kurulum [Yeniden başlat] ya da kapanışta.
+**Nadir kararı 27.10 (0.7.3):** "güncelleme otomatik yüklenmeli, kendiliğinden yeniden başlatıp, kullanıcının nerede kaldığını
+bilip o sayfayı yeniden açmalı" → indirme bitince 20 sn geri sayımlı şerit ([Şimdi kur] · [Ders bitince]), süre dolunca
+`devam.json` (set + kitap + sayfa) → `quitAndInstall` → yeni sürüm açılışta aynı kitabı aynı sayfada açar; kitap açıkken de
+kurar (0.7.1'in "kütüphane dışında yeniden başlatma" kuralı kalkar). Android sürümü yok (ayrı ürün kararı).
+**Durum 27.10 17:15 (0.7.3 yayını):** Pardus (YDS 125.731.729 B · Gold 125.784.965 B) ve Mac (YDS zip 228.733.754 / dmg 229.244.088 B ·
+Gold zip 228.810.838 / dmg 229.347.170 B, dmg damgalı) kanalları 0.7.3; Windows 21:25: YDS Setup 111.684.040 B · Gold 111.689.872 B,
+66902 yuvasında imzalı (İm Park Bilişim, DigiCert zaman damgası; yuva EHSP'den 17:53'te devralındı, kilit dosyasıyla) — ALTI KANAL 0.7.3. Mac noteri: anahtar zincirindeki `empp-notary` profili
+27.10 15:08–16:47 arası kayboldu; derleme ve `mac-dmg-noter.sh` App Store Connect API anahtarıyla (`APPLE_API_KEY/ID/ISSUER`)
+sürdü (`acik-kusurlar.md` 6). Kapılar: npm test 665/663/0/2 · mutant 485/485 · gizli e2e 32/32 (`kabuk-oto-guncelle/RAPOR.md`).
+
+**Durum 28.10 (0.7.4 arayüz paketi, klon `masaustu-f0-074`, yayınlanmadı):** Nadir "görsel açıdan daha kullanışlı" sorusuna 13 maddelik
+değerlendirme → "bunları yap ama bu ekranda simüle etmeme de izin ver". Uygulanan: kapaksız sette markalı yer tutucu (rozet = seri/raf adı,
+set adı, yayınevi logosu, marka gradyanı) · ızgara/liste görünümü (başlıkta anahtar, seçim hafızada; listede iki düğme alt alta) · ipucu çubuğu
+dokunmatikte varsayılan kapalı · koyu temada `yayinevi-logo-koyu.svg` (YDS kataloğu `logo` + `logoKoyu`) · Ayarlar → Görünüm: Sistem/Açık/Koyu
+(`ayarlar.tema` → `nativeTheme.themeSource`) · İndirilenler boşken 3 adımlı karşılama + "Raflara git" · "İndir ve Aç" bildirimi (900 ms sonra
+okuyucu) · Çıkış düşük vurgulu ayrı satır. **Nadir 28.10 (benzetim üstünden):** güncelleme bandı 56 → 32 px (tek satır, 24 px düğme,
+`BANT_YUKSEKLIK`) · set kartında kitap çipleri (Pupil's Book / Workbook) KALKTI — kitaplar set açılınca okuyucuda; kart seti kaldığı yerden açar
+(24.10 "çip = kitabın kendi sayfası" davranışı kartta yok). Bekleyen Nadir kararları (benzetim anahtarları): 3 tek birincil düğme · 10 çöp
+Ayarlar'a · 11 okuyucuda köşe çipi. Benzetim: gerçek `kutuphane.html` + sahte `window.yds` köprüsü, `~/Benzetim/kabuk-074/` (yerel sunucu
+`127.0.0.1:3765`; claude.ai artifact sunucusu 28.10'da erişilemedi). Kapılar: npm test 674/672/0/2, köprü testi 8/8. Yayın: Nadir onayı bekliyor
+(altı kanal 0.7.3'te kalır). Ayrıntı: klon `OKU.md` "0.7.4 arayüz paketi".
+
 ### 2.6 Kütüphane arayüzü
 - yds-web `dijital-kutuphane` görünümü arayüz paketine taşınır; yerelde ve çevrimdışı çalışır.
 - Veri: imzalı `katalog.json`; yeni yayın adımı book-update `GET /api/v1/external/books` + yds-web koleksiyonlarından üretir.
@@ -135,6 +162,46 @@ seti seçer) → anahtarlı setler aracı uç hazır olana dek eski pakette (F5)
 | Ağ engeli | "Okul ağı bağlantımızı engelliyor olabilir. Bu sayfayı bilgi işlem sorumlunuza gösterin." |
 | Disk | "Yer yetersiz. Bu kitap için en az 2 GB boş alan gerekiyor." |
 | Güncelleme | "Yeni sürüm hazır. Kitabı bir sonraki açışınızda göreceksiniz." |
+
+### 4.1 USB akışı 0.7.2 (26.10, Nadir sahadan; kod `masaustu-f0-072`, kapılar geçti)
+
+Bellek kökü: `OKU-BENI.txt` · `YDS-Digital/` (depo, setler, paket.json) · `YDS-Digital-F0-<sürüm>-x86_64.AppImage` ·
+`YDS-Digital-F0-Setup-<sürüm>.exe` (Mac isteğe bağlı). `Kurulum/` alt klasörü yok. Akış:
+
+`AppImage çift tık → belleği tara (5 sn) → setleri BELLEKTEN anında aç ("Bellekten" rozeti) → arka planda kendini kur
+(~/.local/share/yds-digital, menü + masaüstü kısayolu) ve depoyu kopyala (ilerleme şeridi; bellek çıkarsa durur, takılınca
+sürer) → "Kopyalandı. Belleği çıkarabilirsiniz." → sonraki açılışlar kurulu kopya + yerel depo`
+
+- "Bu bilgisayara al" düğmesi elle yol olarak kalır. Bellekteki sürüm daha yeniyse "Bellekten güncelle" teklifi; eski sürüm
+  yereli ezmez.
+- "USB belleğe kopyala" her platformdan kurulum dosyasını koyar: çalışan AppImage > `userData/kurulum/` önbelleği (≤470 MB)
+  > CDN `latest-linux.yml` sha512 doğrulamalı > `OKU-BENI.txt`'de UYARI + indirme adresi. En yeni sürüm kazanır.
+- Güncelleme bellekten değil kurulu kopyadan, internet varken, manifest sürümü yüksekse (manifest 26.10: 0.7.0).
+- Kapılar (26.10): 478 test (476 geçti, 2 atlandı), mutant 323/323, serit-ekran YDS+Gold 73/73 + 38/38 + 14 USB ekranı,
+  gizli e2e sahte bellek 29/29 + sahte CDN 26/26, ekranda pencere 0.
+- Doğrulanmadı: gerçek Pardus tahtasında arka plan kurulum ve "Yeniden başlat"; Windows/Mac davranışı. Besleme
+  dosyaları 0.7.0 olduğundan "anında aç" yalnız 0.7.2 AppImage yayınlanınca sahada çalışır.
+- 27.10: Windows kurulum dosyaları (YDS + Gold 0.7.1) 66902 yuvasında imzalandı ve CDN'de aynı adla; SmartScreen
+  uyarısı dış kurulum dosyası için kalktı. Kurulan exe + kaldırıcı imzasız (`acik-kusurlar.md` 3b).
+
+### 4.2 İndirme hatası sınıfları (26.10, Nadir: "aldırmadan yeniden dene"; kod `indirme-sinifi.js`)
+
+0.7.1'de tek hata bile seti "hazır değil" bırakıyor ve kartta "N dosya inemedi" kalıyordu; kökende olmayan dosyalar
+(çevrimiçi de 404) uyarıyı kalıcı yapıyordu. 0.7.2:
+
+| Sınıf | Tanım | Set hazır | Öğretmen görür | Yeniden deneme |
+|---|---|---|---|---|
+| yok | HTTP 404 / 410 | evet | hayır | hayır; yalnız `f0-olcum.jsonl` (`set-hazirla-yok`) |
+| geçici | ağ hatası, 5xx, 429, 408, kesik gövde | çekirdek değilse evet | hayır | aynı koşuda 3 tur (2/8/30 sn); sonra ağ gelince, açılışta, set/kitap açılınca; set başına 5 dk kısıtı |
+| çekirdek eksik | `data/BookContent.xml` ya da `pages/N.png` | HAYIR | tek satır "İndirme tamamlanamadı, internet gelince sürer" | aynı yol; çekirdek tamamlanınca hazır |
+
+- Yeniden deneme BookContent'i yeniden okumaz, gizli pencere açmaz: adres listesi ilk koşuda kurulur, kayıtta `bekleyen`
+  olarak durur; depodaki dosya atlanır (3 soru kuralı).
+- Eski kayıt göçü: 0.7.1 kaydında `bekleyen` yok; ilk çevrimiçi açılışta set başına bir kez tam hazırlık, `gocSurumu: 2`.
+- Kapılar (26.10, şef koşusu): 519 test (517 geçti, 2 atlandı), mutant 370/370 (0 kaçan), serit-ekran YDS+Gold aynı,
+  gizli e2e sahte Web-Z (503/404 enjekteli) 23/23 + eski kayıt göçü 12/12 (o6kov 12,7 sn'de hazır, ağa yalnız 2 eski 404)
+  + gerçek Web-Z 8/8 (o6kov 512/512; sf425 book4'te 2 gerçek 404, set hazır); ekranda pencere 0.
+- Açık: kalıcı 403 ayrı sınıf değil; kesik gövde Content-Length ile kıyaslanmıyor (`acik-kusurlar.md`).
 
 ## 5. Okul ağı (FATİH beyaz liste)
 
@@ -213,6 +280,38 @@ analitik alanları ~30 sn sonra reddediliyor; set açılışı 30,4 sn → kabuk
 (3) Etkinlik klasörlerinin iç dosyaları XML'de yok; F0 HTML/CSS bağlantılarını 2 düzey gezer, tam liste F1 manifesti.
 Açık: R6 (ETAP oturum kapanışı) bu ProBook'ta ölçülemez — ÖZEL ISO; MEB imajlı tahta gerekir. sf425 (7 kitap,
 oyunlar) ProBook'ta denenmedi.
+
+### 8.2 Performans kök nedenleri (24.10, 0.7.1 ProBook ölçümü → `yds-digital-kabuk-perf-analiz-2410.md`)
+Nadir 24.10: "uygulamanın yüksek performansta çalışması için gerekenleri yapalım." Ölçüm: M3 ≥10 Mbit/s geçer,
+2 Mbit/s düşer (ilk sayfa 4,3 MB); M4 kullanıcı yolu çevrimdışı düşer (depo anahtarı `?defaultPageNo` taşıyor);
+M5b atlama 10,4 sn; CPU ilk 30 sn %71; RSS 1,4 GB. Kök nedenler ve en küçük düzeltme sırası:
+
+| # | Düzeltme | Kök neden | Beklenen |
+|---|---|---|---|
+| 1 | Karşılama zamanlayıcısı 1500 → 250 ms (kabuk `icerik` görünümünde) | Okuyucu paketinde sabit `setTimeout` | M4 3,34 → ≈2,2 sn |
+| 2 | `Uploads/WebDijitapDosyalar/<id>/pages/N.png` ↔ `bookN/pages/N.png` tek anahtar + düşük öncelik | Aynı sayfa iki anahtarla iki kez iniyor (7 depoda 174 çift, 147 MB) | İndirilmiş kitapta arka plan trafiği ≈0, ana süreç CPU ≈0 |
+| 3 | `dinamik` istekler hazır sette depo-önce, arka planda doğrula | `depo.js` ağ-önce politikası okuyucu önyüklemesinin arkasında bekliyor | M4b 4,30 → ≈3,3 sn; M5b ≈4 sn |
+| 4 | Okuyucu çerçevesini (≈5,3 MB hash adlı dosyalar) set/kitaptan bağımsız tek kayıtta ön-tohumla | İlk açılışta 66 çerçeve isteği ağa gidiyor | 2 Mbit/s'te inen ≈1,9 MB, M3 ≈7,7 sn |
+| 5 | `agIstegi` öncelik + `preconnect` + `yakala()` 4 zaman damgası, sonra yeni M3 koşusu | Küçük dosya 1,2 sn: 25–45 eş zamanlı istek kuyruğu; kuyruğun yeri ölçülmedi | Önce ölçüm |
+
+**Ölçüm 24.10 akşam (0.7.1 → 0.7.2, Mac vekil, gizli pencere, `yds-digital-kabuk-perf-olcum-2410.md`):** düzeltme 1–3
+uygulandı. İndirilmiş kitap ilk sayfa 2,78 → 2,13 sn (ağ kapalı 2,08 → 1,92); ilk sayfaya kadar ağ isteği 11 → 2;
+kitap açıkken 30 sn ağ 244 istek/72,8 MB → 4/0,25 MB; çift anahtar 429 sayfa/+140 MB → 0; CPU ilk 30 sn %32 → %23,
+boşta %26 → %13; RSS 1312 → 1151 MB; M5b atlama 2,59 → 1,81 sn (eşik 2 geçti). İlk açılış 3,62 → 3,28 sn (gürültü
+içinde; çerçeve 12 istek hâlâ ağdan, düzeltme 4 yapılmadı). Kalan kapı: polyfill `#bk-yukleniyor` örtüsü ilk sayfayı
+`load`+1750 ms'ye kadar tutuyor; karşılama 250 ms bunun altında kaldı → sonraki iş örtüyü kabuk önyüklemesinden erken
+kaldırmak. ProBook erişilemedi (ağ dışı), M3 kısıtlı hat ölçümü yok.
+**Örtü düzeltmesi (24.10 akşam, `icerik-preload.js` `ortuErkenKaldir`):** okuyucu kökü `opacity` geçişine başlayınca
+örtü 180 ms'de söner; geçiş yoksa polyfill'in `load`+1500 ms kuralı aynen. İndirilmiş kitap `kitapAc → ilk sayfa`
+ağ açık 1985 → 1349 ms, ağ kapalı (M4) 1892 → 1348 ms; tam görünürlük okuyucunun kendi 1 sn `opacity` geçişine
+bağlı (−56/−228 ms) — geçişi kısaltmak okuyucu paketine dokunur, Nadir kararı. Çerçeve ön-tohumlama zaten vardı
+(`depo.js CERCEVE_DOSYASI`): 2. set açılışında çerçeve ağ isteği 10 → 0 (YDS); Gold farklı webpack karması, yararlanmaz;
+ilk kurulumdaki 10 istek yalnız kurulum paketine ≈2,4 MB karmalı dosya koyarak sıfırlanır (bayatlama riski, yapılmadı).
+Kapılar: 408 test, mutant 272/272, 1366×716 ekran değişmedi, Electron ön planda 0.
+
+Ek: `STORAGE_APP_TOUR={"completed":true}` ilk belgeden önce yazılırsa boşta CPU %27 → %13,5; atlama için okuyucuya
+dışa açık `window.__bkGit(n)` gerekir (`main.js` otomatik testi `window.gitSayfa` çağırır, fonksiyon yok — test sessiz).
+`CheckZKitapAllowForWebZKitap` yetki yanıtı TTL'siz kalıcı önbellekte — çevrimdışı tutarlılık riski.
 
 ## 9. Açık kararlar (Nadir)
 
