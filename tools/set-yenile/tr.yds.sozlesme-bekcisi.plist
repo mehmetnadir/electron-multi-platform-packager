@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  Sözleşme bekçisi (TASLAK, 06.10): 30 dk'da bir set × platform sözünü ölçer
+  Sözleşme bekçisi (TASLAK, 06.10): 6 saatte bir (18.12, Nadir; İmpark istek azaltma) set × platform sözünü ölçer
   (İSTEK → ÜRETİLEN → YAYINLANAN → KANAL). Kip: yalnız ölçüm + rapor (DB yazmaz, bildirim atmaz).
   Bu dosya kendi kendine KURULMAZ. Kurmadan önce:
     1) dal ana ağaca birleşmiş olmalı (yol ana ağacı gösterir),
@@ -34,7 +34,7 @@
     <string>/Users/nadir/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
   </dict>
   <key>StartInterval</key>
-  <integer>1800</integer>
+  <integer>21600</integer>
   <key>RunAtLoad</key>
   <false/>
   <key>ProcessType</key>
