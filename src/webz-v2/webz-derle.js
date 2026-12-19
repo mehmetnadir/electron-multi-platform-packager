@@ -141,12 +141,12 @@ function a1Kapisi({ yollar, showXmlHam = null, oncekiSayilar = null }) {
  * Kimlik: zip `thumbs/1.jpg` md5'i önceki R2 sürümüyle YA DA origin ağacıyla eşit olmalı
  * (45551 dersi: yanlış kitabın içeriği). İkisi de yoksa ölçülemedi → geçmez. SAF.
  */
-function kimlikKarari({ zipMd5, oncekiMd5_12 = null, originMd5 = null, apiZip = false }) {
+function kimlikKarari({ zipMd5, oncekiMd5_12 = null, originMd5 = null, originsiz = null }) {
   if (!zipMd5) return { gecti: false, neden: 'zip içinde thumbs/1.jpg yok' };
   if (oncekiMd5_12 && zipMd5.slice(0, 12) === oncekiMd5_12) return { gecti: true, neden: 'önceki R2 sürümüyle eşit' };
   if (originMd5 && zipMd5 === originMd5) return { gecti: true, neden: 'origin ağacıyla eşit' };
-  if (apiZip === true && !oncekiMd5_12 && !originMd5) {
-    return { gecti: true, neden: "kıyas tabanı yok; zip İmpark API'sinin bu kitap için verdiği paket (Nadir 19.12)" };
+  if (originsiz && !oncekiMd5_12 && !originMd5) {
+    return { gecti: true, neden: `originsiz: ${originsiz} (Nadir 19.12)` };
   }
   if (!oncekiMd5_12 && !originMd5) return { gecti: false, neden: 'kıyas tabanı yok (önceki sürüm ve origin okunamadı)' };
   return { gecti: false, neden: 'thumbs/1.jpg ne önceki sürümle ne origin ile eşit' };
@@ -326,11 +326,13 @@ async function jsonAl(r2, anahtar) {
 }
 
 /** A2 ölçümü: origin ↔ `dosyalarMd5` ({yol: md5_12}) örnekleri. */
-async function a2Olc({ originKok, yollar, dosyalarMd5, originGetir }) {
+async function a2Olc({ originKok, yollar, dosyalarMd5, originGetir, originsiz = null }) {
   const a2 = { taban: originKok, ornek: [], esit: 0, farkli: [], okunamadi: [] };
-  if (originKok) {
+  if (originKok || originsiz) {
     for (const yol of a2Ornekleri(yollar)) {
-      const b = await originGetir(`${originKok}${yol.split('/').map(encodeURIComponent).join('/')}?_wd=${Date.now()}`);
+      const b = originKok
+        ? await originGetir(`${originKok}${yol.split('/').map(encodeURIComponent).join('/')}?_wd=${Date.now()}`)
+        : null;
       a2.ornek.push(yol);
       if (!b) a2.okunamadi.push(yol);
       else if (md5hex(b).slice(0, 12) === dosyalarMd5[yol]) a2.esit++;
@@ -338,6 +340,12 @@ async function a2Olc({ originKok, yollar, dosyalarMd5, originGetir }) {
     }
   }
   a2.gecti = Boolean(originKok) && a2.farkli.length === 0 && a2.okunamadi.length === 0;
+  // Web kopyası olmayan kitap: yalnız TÜM örnekler okunamadıysa geçer; karışık durum RED kalır.
+  if (originsiz && a2.esit === 0 && a2.farkli.length === 0 && a2.ornek.length > 0
+    && a2.okunamadi.length === a2.ornek.length) {
+    a2.gecti = true;
+    a2.neden = 'originsiz: web kopyası yok';
+  }
   return a2;
 }
 
@@ -351,14 +359,14 @@ async function a2Olc({ originKok, yollar, dosyalarMd5, originGetir }) {
  * @param {object} o.r2 `r2-s3.istemci()`
  * @param {string|null} o.originKok `https://<host>/Uploads/WebDijitapDosyalar/<id>/` (A2 + kimlik)
  * @param {boolean} [o.kuru] true → hiçbir şey yazılmaz, plan döner
- * @param {boolean} [o.kimlikApi] true → kıyas tabanı yoksa kimlik, zip'in API paketi olmasıyla geçer
+ * @param {string|null} [o.originsiz] açıklama → web kopyası yok: kıyas tabanı yoksa kimlik geçer, A2 hepsi okunamazsa geçer
  * @param {boolean} [o.a2Yenile] true + R2'de aynı imzalı `_surum.json` A2 red → yalnız A2 yeniden ölçülür
  * @param {number} [o.es] PUT eşzamanlılığı (bant genişliği; 8)
  * @param {number} [o.esKopya] sunucu tarafı kopya eşzamanlılığı (bayt aktarmaz; 32). 21.10 72380-18:
  *   636 kopya es=8 ile derlemenin büyük kısmını aldı.
  */
 async function derle({
-  yay, assetId, vs, kaynak, r2, originKok = null, kuru = false, es = 8, esKopya = 32, kimlikApi = false,
+  yay, assetId, vs, kaynak, r2, originKok = null, kuru = false, es = 8, esKopya = 32, originsiz = null,
   a2Yenile = false,
   originGetir = (u) => originOku(u), log = () => {}, simdi = () => new Date(),
 }) {
@@ -379,7 +387,7 @@ async function derle({
     if (mevcut.imza === imza && a2Yenile && mevcut.kapilar && mevcut.kapilar.a2 && mevcut.kapilar.a2.gecti === false) {
       const dosyalarMd5 = await jsonAl(r2, `${onek}/${META.dosyalar}`);
       if (!dosyalarMd5) throw new Error(`a2-yenile: ${onek}/${META.dosyalar} okunamadı`);
-      const a2 = await a2Olc({ originKok, yollar: Object.keys(dosyalarMd5), dosyalarMd5, originGetir });
+      const a2 = await a2Olc({ originKok, yollar: Object.keys(dosyalarMd5), dosyalarMd5, originGetir, originsiz });
       const yeni = { ...mevcut, kapilar: { ...mevcut.kapilar, a2 }, a2Yenilendi: simdi().toISOString() };
       await r2.koy(`${onek}/${META.surum}`, Buffer.from(JSON.stringify(yeni, null, 1)), { icerikTuru: MIME.json });
       return { durum: 'a2-yenilendi', a2, zid, onek };
@@ -419,7 +427,7 @@ async function derle({
     zipMd5: kapakMd5,
     oncekiMd5_12: onceki ? onceki.dosyalar['thumbs/1.jpg'] || null : null,
     originMd5: originKapakMd5,
-    apiZip: kimlikApi,
+    originsiz: originsiz || null,
   });
   asama('a1Kimlik');
   if (!a1.gecti || !kimlik.gecti) {
@@ -475,7 +483,7 @@ async function derle({
   }
 
   // A2 örneklemi (origin ↔ zip). Sonuç kayda girer; işaretçi kararı webz-surum'undur.
-  const a2 = await a2Olc({ originKok, yollar, dosyalarMd5, originGetir });
+  const a2 = await a2Olc({ originKok, yollar, dosyalarMd5, originGetir, originsiz });
   asama('a2');
 
   const sirali = (o) => Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]]));
@@ -528,7 +536,6 @@ function argumanlar(argv) {
     if (!k.startsWith('--')) throw new Error(`beklenmeyen argüman: ${k}`);
     const ad = k.slice(2);
     if (ad === 'kuru') a.kuru = true;
-    else if (ad === 'kimlik-api') a.kimlikApi = true;
     else if (ad === 'a2-yenile') a.a2Yenile = true;
     else a[ad] = argv[++i];
   }
@@ -538,7 +545,7 @@ function argumanlar(argv) {
 async function ana(argv) {
   const a = argumanlar(argv);
   if (!a.yay || !a.zip) {
-    throw new Error('kullanım: webz-derle --yay <kod> --zip <yol|https-url> [--origin <kök/>] [--es 8] [--es-kopya 32] [--kuru] [--kimlik-api] [--a2-yenile]');
+    throw new Error('kullanım: webz-derle --yay <kod> --zip <yol|https-url> [--origin <kök/>] [--es 8] [--es-kopya 32] [--kuru] [--originsiz <açıklama>] [--a2-yenile]');
   }
   const c = zipAdresiCoz(a.zip);
   const kaynak = /^https:\/\//.test(a.zip) ? uzakKaynak(a.zip) : yerelKaynak(a.zip);
@@ -546,7 +553,7 @@ async function ana(argv) {
   const r2 = require('./r2-s3').istemci({ log });
   const sonuc = await derle({
     yay: a.yay, assetId: c.assetId, vs: c.vs, kaynak, r2, originKok: a.origin || c.originKok,
-    kuru: Boolean(a.kuru), kimlikApi: Boolean(a.kimlikApi), a2Yenile: Boolean(a.a2Yenile), es: a.es ? Number(a.es) : 8, esKopya: a['es-kopya'] ? Number(a['es-kopya']) : 32, log,
+    kuru: Boolean(a.kuru), originsiz: a.originsiz || null, a2Yenile: Boolean(a.a2Yenile), es: a.es ? Number(a.es) : 8, esKopya: a['es-kopya'] ? Number(a['es-kopya']) : 32, log,
   });
   console.log(JSON.stringify(sonuc, null, 1));
   if (sonuc.durum === 'a2-yenilendi') return sonuc.a2.gecti ? 0 : 5;

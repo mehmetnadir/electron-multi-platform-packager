@@ -132,26 +132,26 @@ test('kimlikKarari: önceki sürüm ya da origin; ikisi de tutmazsa red', () => 
   assert.equal(W.kimlikKarari({ zipMd5: null, originMd5: z }).gecti, false);
 });
 
-test('kimlikKarari: bayraksız davranış değişmez; tabansız red', () => {
+test('kimlikKarari: originsiz yokken tabansız red', () => {
   const z = md5('kapak');
-  assert.equal(W.kimlikKarari({ zipMd5: z, apiZip: false }).gecti, false);
-  assert.equal(W.kimlikKarari({ zipMd5: z, apiZip: 'evet' }).gecti, false);
+  assert.equal(W.kimlikKarari({ zipMd5: z, originsiz: null }).gecti, false);
+  assert.equal(W.kimlikKarari({ zipMd5: z, originsiz: '' }).gecti, false);
 });
 
-test('kimlikKarari: apiZip bayrağı tabansız durumda geçer', () => {
-  const r = W.kimlikKarari({ zipMd5: md5('kapak'), apiZip: true });
+test('kimlikKarari: originsiz + taban yok → geçer, açıklama nedende', () => {
+  const r = W.kimlikKarari({ zipMd5: md5('kapak'), originsiz: 'İmpark API zip' });
   assert.equal(r.gecti, true);
-  assert.match(r.neden, /İmpark API/);
+  assert.equal(r.neden, 'originsiz: İmpark API zip (Nadir 19.12)');
 });
 
-test('kimlikKarari: apiZip önceki sürüm ya da origin farklıysa yine red', () => {
+test('kimlikKarari: originsiz + taban farklı → red', () => {
   const z = md5('kapak');
-  assert.equal(W.kimlikKarari({ zipMd5: z, oncekiMd5_12: 'ffffffffffff', apiZip: true }).gecti, false);
-  assert.equal(W.kimlikKarari({ zipMd5: z, originMd5: md5('baska'), apiZip: true }).gecti, false);
+  assert.equal(W.kimlikKarari({ zipMd5: z, oncekiMd5_12: 'ffffffffffff', originsiz: 'x' }).gecti, false);
+  assert.equal(W.kimlikKarari({ zipMd5: z, originMd5: md5('baska'), originsiz: 'x' }).gecti, false);
 });
 
-test('kimlikKarari: apiZip ile zipMd5 yoksa red', () => {
-  assert.equal(W.kimlikKarari({ zipMd5: null, apiZip: true }).gecti, false);
+test('kimlikKarari: originsiz + zipMd5 yok → red', () => {
+  assert.equal(W.kimlikKarari({ zipMd5: null, originsiz: 'x' }).gecti, false);
 });
 
 test('oncekiZidSec: yalnız küçük Vs, büyükten küçüğe, başka kitap yok', () => {
@@ -422,4 +422,47 @@ test('a2Yenile bayraksız: A2 red olsa da atlandi', async () => {
   const s = await W.derle({ ...ORTAK, vs: 1, kaynak, r2, originGetir: originFetch(f) });
   assert.equal(s.durum, 'atlandi');
   assert.equal(r2.yazimlar.length, n);
+});
+
+// ─── originsiz A2 ─────────────────────────────────────────────────────────────────────────
+
+async function originsizDerle(originGetir, originsiz) {
+  const f = kitap();
+  const r2 = sahteR2();
+  const s = await W.derle({ ...ORTAK, vs: 1, kaynak: W.yerelKaynak(zipKur(f)), r2, originGetir, originsiz });
+  return s;
+}
+
+test('originsiz A2: hepsi okunamadı → geçer, örnekler kayıtta', async () => {
+  const s = await originsizDerle(async () => null, 'web kopyası yok');
+  assert.equal(s.durum, 'yazildi');
+  assert.equal(s.a2.gecti, true);
+  assert.equal(s.a2.neden, 'originsiz: web kopyası yok');
+  assert.ok(s.a2.ornek.length > 0);
+  assert.equal(s.a2.okunamadi.length, s.a2.ornek.length);
+});
+
+test('originsiz A2: biri farklı → red', async () => {
+  const f = kitap();
+  const ham = originFetch(f);
+  const s = await originsizDerle(async (u) => (u.includes('BookContent') ? Buffer.from('FARKLI') : null), 'x');
+  assert.equal(s.a2.gecti, false);
+  assert.equal(s.a2.farkli.length, 1);
+  assert.ok(ham);
+});
+
+test('originsiz A2: karışık (kısmı okundu) → red', async () => {
+  const f = kitap();
+  const ham = originFetch(f);
+  const s = await originsizDerle(async (u) => (u.includes('BookContent') ? ham(u) : null), 'x');
+  assert.equal(s.a2.gecti, false);
+  assert.equal(s.a2.esit, 1);
+});
+
+test('originsiz yok: yalnız kapak okunur, öteki örnekler okunamadı → A2 red', async () => {
+  const f = kitap();
+  const r2 = sahteR2();
+  const s = await W.derle({ ...ORTAK, vs: 1, kaynak: W.yerelKaynak(zipKur(f)), r2, originGetir: async (u) => (u.includes('thumbs/1.jpg') ? Buffer.from(f['thumbs/1.jpg']) : null),
+  });
+  assert.equal(s.a2.gecti, false);
 });
