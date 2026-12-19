@@ -361,3 +361,65 @@ test('eşzamanlılık: kopya esKopya (varsayılan 32), PUT es ile sınırlı; a�
   await W.derle({ ...ORTAK, vs: 2, kaynak: W.yerelKaynak(zipKur(f2)), r2: yavas3, originGetir: originFetch(f2), esKopya: 4 });
   assert.equal(enCokKopya, 4);
 });
+
+// ─── A2: gizli dosya süzgeci ve --a2-yenile ───────────────────────────────────────────────
+
+test('a2Ornekleri: gizli ve artık dosyalar örneklenmez', () => {
+  const yollar = [
+    'thumbs/1.jpg', 'data/BookContent.xml', 'pages/1.png', 'audio/1.mp3', '.DS_Store', 'htmletk/u1/.DS_Store',
+    '__MACOSX/x', 'pages/__MACOSX/y', 'a/Thumbs.DB', 'b/desktop.INI', 'htmletk/u1/index.html',
+  ];
+  for (let i = 0; i < 30; i++) yollar.push(`x/${i}.js`, `x/.g${i}`, `__MACOSX/m${i}`);
+  const o = W.a2Ornekleri(yollar);
+  for (const y of o) assert.doesNotMatch(y, /(^|\/)\.|__MACOSX|thumbs\.db|desktop\.ini/i, y);
+  assert.ok(o.includes('htmletk/u1/index.html'));
+  assert.equal(o.length, 5 + 4);
+});
+
+async function a2KirmiziKur() {
+  const f = kitap();
+  const r2 = sahteR2();
+  const kaynak = W.yerelKaynak(zipKur(f));
+  const eksik = { ...f };
+  delete eksik['data/BookContent.xml'];
+  const s = await W.derle({ ...ORTAK, vs: 1, kaynak, r2, originGetir: originFetch(eksik) });
+  assert.equal(s.a2.gecti, false);
+  return { f, r2, kaynak };
+}
+
+test('a2Yenile: A2 red + aynı imza → yalnız _surum.json yeniden yazılır, içerik yazma 0', async () => {
+  const { f, r2, kaynak } = await a2KirmiziKur();
+  const onek = 'webz/yds/9001/9001-1';
+  const once = JSON.parse(r2.nesneler.get(`${onek}/_surum.json`).veri);
+  const n = r2.yazimlar.length;
+  const s = await W.derle({ ...ORTAK, vs: 1, kaynak, r2, originGetir: originFetch(f), a2Yenile: true });
+  assert.equal(s.durum, 'a2-yenilendi');
+  assert.equal(s.a2.gecti, true);
+  assert.deepEqual(r2.yazimlar.slice(n), [`${onek}/_surum.json`]);
+  const son = JSON.parse(r2.nesneler.get(`${onek}/_surum.json`).veri);
+  assert.equal(son.kapilar.a2.gecti, true);
+  assert.ok(son.a2Yenilendi);
+  const { kapilar: ka, a2Yenilendi, ...digerSon } = son;
+  const { kapilar: kb, ...digerOnce } = once;
+  assert.deepEqual(digerSon, digerOnce);
+  assert.deepEqual({ ...ka, a2: null }, { ...kb, a2: null });
+});
+
+test('a2Yenile: A2 zaten geçtiyse atlandi, hiç yazma yok', async () => {
+  const f = kitap();
+  const r2 = sahteR2();
+  const kaynak = W.yerelKaynak(zipKur(f));
+  await W.derle({ ...ORTAK, vs: 1, kaynak, r2, originGetir: originFetch(f) });
+  const n = r2.yazimlar.length;
+  const s = await W.derle({ ...ORTAK, vs: 1, kaynak, r2, originGetir: originFetch(f), a2Yenile: true });
+  assert.equal(s.durum, 'atlandi');
+  assert.equal(r2.yazimlar.length, n);
+});
+
+test('a2Yenile bayraksız: A2 red olsa da atlandi', async () => {
+  const { f, r2, kaynak } = await a2KirmiziKur();
+  const n = r2.yazimlar.length;
+  const s = await W.derle({ ...ORTAK, vs: 1, kaynak, r2, originGetir: originFetch(f) });
+  assert.equal(s.durum, 'atlandi');
+  assert.equal(r2.yazimlar.length, n);
+});

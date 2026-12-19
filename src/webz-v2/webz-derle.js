@@ -206,8 +206,16 @@ function a3Kapisi(beklenen, liste, onek) {
   };
 }
 
+/** A2'de örneklenmez: gizli (`.` başlı ad parçası), `__MACOSX`, `Thumbs.db`, `desktop.ini`. SAF. */
+function a2Temiz(yol) {
+  const parcalar = yol.split('/');
+  if (parcalar.some((p) => p.startsWith('.') || p === '__MACOSX')) return false;
+  return !['thumbs.db', 'desktop.ini'].includes(parcalar[parcalar.length - 1].toLowerCase());
+}
+
 /** A2 örneklemi: kimlik + kitap verisi + ilk sayfa + ilk ses + ad özetine göre 4 dosya. SAF. */
-function a2Ornekleri(yollar) {
+function a2Ornekleri(tumYollar) {
+  const yollar = tumYollar.filter(a2Temiz);
   const sabit = ['thumbs/1.jpg', 'data/BookContent.xml'];
   const ilk = (onek) => yollar.filter((y) => y.startsWith(onek)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))[0];
   for (const o of ['pages/', 'audio/', 'htmletk/']) { const y = ilk(o); if (y) sabit.push(y); }
@@ -317,6 +325,22 @@ async function jsonAl(r2, anahtar) {
   return b ? JSON.parse(b.toString('utf8')) : null;
 }
 
+/** A2 ölçümü: origin ↔ `dosyalarMd5` ({yol: md5_12}) örnekleri. */
+async function a2Olc({ originKok, yollar, dosyalarMd5, originGetir }) {
+  const a2 = { taban: originKok, ornek: [], esit: 0, farkli: [], okunamadi: [] };
+  if (originKok) {
+    for (const yol of a2Ornekleri(yollar)) {
+      const b = await originGetir(`${originKok}${yol.split('/').map(encodeURIComponent).join('/')}?_wd=${Date.now()}`);
+      a2.ornek.push(yol);
+      if (!b) a2.okunamadi.push(yol);
+      else if (md5hex(b).slice(0, 12) === dosyalarMd5[yol]) a2.esit++;
+      else a2.farkli.push(yol);
+    }
+  }
+  a2.gecti = Boolean(originKok) && a2.farkli.length === 0 && a2.okunamadi.length === 0;
+  return a2;
+}
+
 /**
  * Bir kitabı derler.
  * @param {object} o
@@ -328,12 +352,14 @@ async function jsonAl(r2, anahtar) {
  * @param {string|null} o.originKok `https://<host>/Uploads/WebDijitapDosyalar/<id>/` (A2 + kimlik)
  * @param {boolean} [o.kuru] true → hiçbir şey yazılmaz, plan döner
  * @param {boolean} [o.kimlikApi] true → kıyas tabanı yoksa kimlik, zip'in API paketi olmasıyla geçer
+ * @param {boolean} [o.a2Yenile] true + R2'de aynı imzalı `_surum.json` A2 red → yalnız A2 yeniden ölçülür
  * @param {number} [o.es] PUT eşzamanlılığı (bant genişliği; 8)
  * @param {number} [o.esKopya] sunucu tarafı kopya eşzamanlılığı (bayt aktarmaz; 32). 21.10 72380-18:
  *   636 kopya es=8 ile derlemenin büyük kısmını aldı.
  */
 async function derle({
   yay, assetId, vs, kaynak, r2, originKok = null, kuru = false, es = 8, esKopya = 32, kimlikApi = false,
+  a2Yenile = false,
   originGetir = (u) => originOku(u), log = () => {}, simdi = () => new Date(),
 }) {
   const t0 = Date.now();
@@ -350,6 +376,14 @@ async function derle({
   // 1) Daha önce işledik mi?
   const mevcut = await jsonAl(r2, `${onek}/${META.surum}`);
   if (mevcut) {
+    if (mevcut.imza === imza && a2Yenile && mevcut.kapilar && mevcut.kapilar.a2 && mevcut.kapilar.a2.gecti === false) {
+      const dosyalarMd5 = await jsonAl(r2, `${onek}/${META.dosyalar}`);
+      if (!dosyalarMd5) throw new Error(`a2-yenile: ${onek}/${META.dosyalar} okunamadı`);
+      const a2 = await a2Olc({ originKok, yollar: Object.keys(dosyalarMd5), dosyalarMd5, originGetir });
+      const yeni = { ...mevcut, kapilar: { ...mevcut.kapilar, a2 }, a2Yenilendi: simdi().toISOString() };
+      await r2.koy(`${onek}/${META.surum}`, Buffer.from(JSON.stringify(yeni, null, 1)), { icerikTuru: MIME.json });
+      return { durum: 'a2-yenilendi', a2, zid, onek };
+    }
     if (mevcut.imza === imza) return { durum: 'atlandi', neden: 'imza aynı', zid, onek, imza };
     throw new Error(`aynı zid farklı içerik: ${zid} R2 imzası ${mevcut.imza}, zip ${imza} — değişmez önek ezilmez`);
   }
@@ -441,17 +475,7 @@ async function derle({
   }
 
   // A2 örneklemi (origin ↔ zip). Sonuç kayda girer; işaretçi kararı webz-surum'undur.
-  const a2 = { taban: originKok, ornek: [], esit: 0, farkli: [], okunamadi: [] };
-  if (originKok) {
-    for (const yol of a2Ornekleri(yollar)) {
-      const b = await originGetir(`${originKok}${yol.split('/').map(encodeURIComponent).join('/')}?_wd=${Date.now()}`);
-      a2.ornek.push(yol);
-      if (!b) a2.okunamadi.push(yol);
-      else if (md5hex(b).slice(0, 12) === dosyalarMd5[yol]) a2.esit++;
-      else a2.farkli.push(yol);
-    }
-  }
-  a2.gecti = Boolean(originKok) && a2.farkli.length === 0 && a2.okunamadi.length === 0;
+  const a2 = await a2Olc({ originKok, yollar, dosyalarMd5, originGetir });
   asama('a2');
 
   const sirali = (o) => Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]]));
@@ -473,7 +497,7 @@ async function derle({
 
 module.exports = {
   META, icerikTuru, zidVeOnek, girdileriSec, zipImzasi, crcBoyut, kokSayilari, sayfaSayilari,
-  a1Kapisi, kimlikKarari, farkPlani, oncekiZidSec, a3Kapisi, a2Ornekleri,
+  a1Kapisi, kimlikKarari, farkPlani, oncekiZidSec, a3Kapisi, a2Ornekleri, a2Temiz,
   yerelKaynak, uzakKaynak, uaGetir, originOku, derle, zipAdresiCoz, ana,
 };
 
@@ -505,6 +529,7 @@ function argumanlar(argv) {
     const ad = k.slice(2);
     if (ad === 'kuru') a.kuru = true;
     else if (ad === 'kimlik-api') a.kimlikApi = true;
+    else if (ad === 'a2-yenile') a.a2Yenile = true;
     else a[ad] = argv[++i];
   }
   return a;
@@ -513,7 +538,7 @@ function argumanlar(argv) {
 async function ana(argv) {
   const a = argumanlar(argv);
   if (!a.yay || !a.zip) {
-    throw new Error('kullanım: webz-derle --yay <kod> --zip <yol|https-url> [--origin <kök/>] [--es 8] [--es-kopya 32] [--kuru] [--kimlik-api]');
+    throw new Error('kullanım: webz-derle --yay <kod> --zip <yol|https-url> [--origin <kök/>] [--es 8] [--es-kopya 32] [--kuru] [--kimlik-api] [--a2-yenile]');
   }
   const c = zipAdresiCoz(a.zip);
   const kaynak = /^https:\/\//.test(a.zip) ? uzakKaynak(a.zip) : yerelKaynak(a.zip);
@@ -521,9 +546,10 @@ async function ana(argv) {
   const r2 = require('./r2-s3').istemci({ log });
   const sonuc = await derle({
     yay: a.yay, assetId: c.assetId, vs: c.vs, kaynak, r2, originKok: a.origin || c.originKok,
-    kuru: Boolean(a.kuru), kimlikApi: Boolean(a.kimlikApi), es: a.es ? Number(a.es) : 8, esKopya: a['es-kopya'] ? Number(a['es-kopya']) : 32, log,
+    kuru: Boolean(a.kuru), kimlikApi: Boolean(a.kimlikApi), a2Yenile: Boolean(a.a2Yenile), es: a.es ? Number(a.es) : 8, esKopya: a['es-kopya'] ? Number(a['es-kopya']) : 32, log,
   });
   console.log(JSON.stringify(sonuc, null, 1));
+  if (sonuc.durum === 'a2-yenilendi') return sonuc.a2.gecti ? 0 : 5;
   return { yazildi: 0, atlandi: 0, kuru: 0, reddedildi: 3, 'a3-gecmedi': 4 }[sonuc.durum] ?? 1;
 }
 
