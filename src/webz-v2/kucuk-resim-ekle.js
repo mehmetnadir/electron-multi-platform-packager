@@ -13,6 +13,25 @@ const GENISLIK = 624;
 const KALITE = 80;
 const SAYFA_RE = /^pages\/(\d+)\.(jpe?g|png|webp)$/i;
 
+const PNG_IMZA = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const ILK_BAYT = 100;
+
+function resimMi(b) {
+  const png = b.length >= 8 && b.subarray(0, 8).equals(PNG_IMZA);
+  const jpg = b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+  return png || jpg;
+}
+
+// Kodlu sayfa (Web-Z): ilk 100 bayt `b = (256 - b) & 0xFF` ile çevrilmiş. Düz sayfa aynen döner.
+function sayfaCoz(ad, ham) {
+  if (resimMi(ham)) return ham;
+  const c = Buffer.from(ham);
+  const sinir = Math.min(ILK_BAYT, c.length);
+  for (let i = 0; i < sinir; i++) c[i] = (256 - c[i]) & 0xff;
+  if (!resimMi(c)) throw new Error(`sayfa ne PNG/JPEG ne de kodlu PNG/JPEG: ${ad}`);
+  return c;
+}
+
 // girdi: kaynak zip; cikti: hedef zip (girdiden farklı). Döner {eklendi, varOlan, sayfa}.
 async function kucukResimEkle(girdi, cikti) {
   if (!girdi || !cikti) throw new Error('girdi ve çıktı yolu gerekli');
@@ -37,7 +56,7 @@ async function kucukResimEkle(girdi, cikti) {
     if (adlar.has(ad)) { varOlan++; continue; }
     let buf;
     try {
-      buf = await sharp(e.getData()).resize({ width: GENISLIK }).jpeg({ quality: KALITE }).toBuffer();
+      buf = await sharp(sayfaCoz(e.entryName, e.getData())).resize({ width: GENISLIK }).jpeg({ quality: KALITE }).toBuffer();
     } catch (err) {
       throw new Error(`küçük resim üretilemedi (${e.entryName}): ${err.message}`);
     }
