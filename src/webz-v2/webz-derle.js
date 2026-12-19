@@ -141,10 +141,13 @@ function a1Kapisi({ yollar, showXmlHam = null, oncekiSayilar = null }) {
  * Kimlik: zip `thumbs/1.jpg` md5'i önceki R2 sürümüyle YA DA origin ağacıyla eşit olmalı
  * (45551 dersi: yanlış kitabın içeriği). İkisi de yoksa ölçülemedi → geçmez. SAF.
  */
-function kimlikKarari({ zipMd5, oncekiMd5_12 = null, originMd5 = null }) {
+function kimlikKarari({ zipMd5, oncekiMd5_12 = null, originMd5 = null, apiZip = false }) {
   if (!zipMd5) return { gecti: false, neden: 'zip içinde thumbs/1.jpg yok' };
   if (oncekiMd5_12 && zipMd5.slice(0, 12) === oncekiMd5_12) return { gecti: true, neden: 'önceki R2 sürümüyle eşit' };
   if (originMd5 && zipMd5 === originMd5) return { gecti: true, neden: 'origin ağacıyla eşit' };
+  if (apiZip === true && !oncekiMd5_12 && !originMd5) {
+    return { gecti: true, neden: "kıyas tabanı yok; zip İmpark API'sinin bu kitap için verdiği paket (Nadir 19.12)" };
+  }
   if (!oncekiMd5_12 && !originMd5) return { gecti: false, neden: 'kıyas tabanı yok (önceki sürüm ve origin okunamadı)' };
   return { gecti: false, neden: 'thumbs/1.jpg ne önceki sürümle ne origin ile eşit' };
 }
@@ -324,12 +327,13 @@ async function jsonAl(r2, anahtar) {
  * @param {object} o.r2 `r2-s3.istemci()`
  * @param {string|null} o.originKok `https://<host>/Uploads/WebDijitapDosyalar/<id>/` (A2 + kimlik)
  * @param {boolean} [o.kuru] true → hiçbir şey yazılmaz, plan döner
+ * @param {boolean} [o.kimlikApi] true → kıyas tabanı yoksa kimlik, zip'in API paketi olmasıyla geçer
  * @param {number} [o.es] PUT eşzamanlılığı (bant genişliği; 8)
  * @param {number} [o.esKopya] sunucu tarafı kopya eşzamanlılığı (bayt aktarmaz; 32). 21.10 72380-18:
  *   636 kopya es=8 ile derlemenin büyük kısmını aldı.
  */
 async function derle({
-  yay, assetId, vs, kaynak, r2, originKok = null, kuru = false, es = 8, esKopya = 32,
+  yay, assetId, vs, kaynak, r2, originKok = null, kuru = false, es = 8, esKopya = 32, kimlikApi = false,
   originGetir = (u) => originOku(u), log = () => {}, simdi = () => new Date(),
 }) {
   const t0 = Date.now();
@@ -381,6 +385,7 @@ async function derle({
     zipMd5: kapakMd5,
     oncekiMd5_12: onceki ? onceki.dosyalar['thumbs/1.jpg'] || null : null,
     originMd5: originKapakMd5,
+    apiZip: kimlikApi,
   });
   asama('a1Kimlik');
   if (!a1.gecti || !kimlik.gecti) {
@@ -499,6 +504,7 @@ function argumanlar(argv) {
     if (!k.startsWith('--')) throw new Error(`beklenmeyen argüman: ${k}`);
     const ad = k.slice(2);
     if (ad === 'kuru') a.kuru = true;
+    else if (ad === 'kimlik-api') a.kimlikApi = true;
     else a[ad] = argv[++i];
   }
   return a;
@@ -507,7 +513,7 @@ function argumanlar(argv) {
 async function ana(argv) {
   const a = argumanlar(argv);
   if (!a.yay || !a.zip) {
-    throw new Error('kullanım: webz-derle --yay <kod> --zip <yol|https-url> [--origin <kök/>] [--es 8] [--es-kopya 32] [--kuru]');
+    throw new Error('kullanım: webz-derle --yay <kod> --zip <yol|https-url> [--origin <kök/>] [--es 8] [--es-kopya 32] [--kuru] [--kimlik-api]');
   }
   const c = zipAdresiCoz(a.zip);
   const kaynak = /^https:\/\//.test(a.zip) ? uzakKaynak(a.zip) : yerelKaynak(a.zip);
@@ -515,7 +521,7 @@ async function ana(argv) {
   const r2 = require('./r2-s3').istemci({ log });
   const sonuc = await derle({
     yay: a.yay, assetId: c.assetId, vs: c.vs, kaynak, r2, originKok: a.origin || c.originKok,
-    kuru: Boolean(a.kuru), es: a.es ? Number(a.es) : 8, esKopya: a['es-kopya'] ? Number(a['es-kopya']) : 32, log,
+    kuru: Boolean(a.kuru), kimlikApi: Boolean(a.kimlikApi), es: a.es ? Number(a.es) : 8, esKopya: a['es-kopya'] ? Number(a['es-kopya']) : 32, log,
   });
   console.log(JSON.stringify(sonuc, null, 1));
   return { yazildi: 0, atlandi: 0, kuru: 0, reddedildi: 3, 'a3-gecmedi': 4 }[sonuc.durum] ?? 1;

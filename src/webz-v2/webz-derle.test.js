@@ -132,6 +132,28 @@ test('kimlikKarari: önceki sürüm ya da origin; ikisi de tutmazsa red', () => 
   assert.equal(W.kimlikKarari({ zipMd5: null, originMd5: z }).gecti, false);
 });
 
+test('kimlikKarari: bayraksız davranış değişmez; tabansız red', () => {
+  const z = md5('kapak');
+  assert.equal(W.kimlikKarari({ zipMd5: z, apiZip: false }).gecti, false);
+  assert.equal(W.kimlikKarari({ zipMd5: z, apiZip: 'evet' }).gecti, false);
+});
+
+test('kimlikKarari: apiZip bayrağı tabansız durumda geçer', () => {
+  const r = W.kimlikKarari({ zipMd5: md5('kapak'), apiZip: true });
+  assert.equal(r.gecti, true);
+  assert.match(r.neden, /İmpark API/);
+});
+
+test('kimlikKarari: apiZip önceki sürüm ya da origin farklıysa yine red', () => {
+  const z = md5('kapak');
+  assert.equal(W.kimlikKarari({ zipMd5: z, oncekiMd5_12: 'ffffffffffff', apiZip: true }).gecti, false);
+  assert.equal(W.kimlikKarari({ zipMd5: z, originMd5: md5('baska'), apiZip: true }).gecti, false);
+});
+
+test('kimlikKarari: apiZip ile zipMd5 yoksa red', () => {
+  assert.equal(W.kimlikKarari({ zipMd5: null, apiZip: true }).gecti, false);
+});
+
 test('oncekiZidSec: yalnız küçük Vs, büyükten küçüğe, başka kitap yok', () => {
   const o = ['webz/yds/9001/9001-3/', 'webz/yds/9001/9001-10/', 'webz/yds/9001/9001-12/', 'webz/yds/9001/90011-2/', 'webz/yds/9001/x/'];
   assert.deepEqual(W.oncekiZidSec(o, '9001', 12), ['9001-10', '9001-3']);
