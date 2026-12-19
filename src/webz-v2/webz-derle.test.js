@@ -466,3 +466,58 @@ test('originsiz yok: yalnız kapak okunur, öteki örnekler okunamadı → A2 re
   });
   assert.equal(s.a2.gecti, false);
 });
+
+// ─── --kucuk-resim-uretildi ───────────────────────────────────────────────────────────────
+
+test('kucukResimUretildi: kimlik pages/1 ile, thumbs/ A2\'da örneklenmez, _surum alanı', async () => {
+  const f = kitap({ sayfa: 12 });
+  const r2 = sahteR2();
+  const sorgu = [];
+  const ham = originFetch(f);
+  const origin = async (u) => { sorgu.push(decodeURIComponent(new URL(u).pathname)); return ham(u); };
+  // origin'de küçük resimler yok (biz ürettik)
+  const originThumbsiz = async (u) => (u.includes('/thumbs/') ? (sorgu.push(u), null) : origin(u));
+  const s = await W.derle({
+    ...ORTAK, vs: 1, kaynak: W.yerelKaynak(zipKur(f)), r2, originGetir: originThumbsiz, kucukResimUretildi: true,
+  });
+  assert.equal(s.durum, 'yazildi');
+  assert.equal(s.kimlik.gecti, true);
+  assert.equal(s.kimlik.neden, 'origin ağacıyla eşit (pages/1.png; küçük resim üretildi)');
+  assert.equal(s.a2.gecti, true);
+  assert.ok(s.a2.ornek.length > 0);
+  assert.ok(!s.a2.ornek.some((y) => y.startsWith('thumbs/')), s.a2.ornek.join());
+  assert.ok(!sorgu.some((u) => u.includes('thumbs')));
+  assert.equal(s.a2.ornek.length, 4 + 4);
+  const surum = JSON.parse(r2.nesneler.get('webz/yds/9001/9001-1/_surum.json').veri);
+  assert.equal(surum.kucukResimUretildi, true);
+});
+
+test('kucukResimUretildi: pages/1 origin ile farklıysa RED', async () => {
+  const f = kitap();
+  const r2 = sahteR2();
+  const bozuk = originFetch({ ...f, 'pages/1.png': 'baska-sayfa' });
+  const s = await W.derle({
+    ...ORTAK, vs: 1, kaynak: W.yerelKaynak(zipKur(f)), r2, originGetir: bozuk, kucukResimUretildi: true,
+  });
+  assert.equal(s.durum, 'reddedildi');
+  assert.equal(s.kimlik.gecti, false);
+  assert.match(s.kimlik.neden, /pages\/1\.png ne önceki sürümle ne origin/);
+});
+
+test('kucukResimUretildi yokken: kimlik thumbs/1.jpg, A2 thumbs örnekler, _surum alanı yok', async () => {
+  const f = kitap();
+  const r2 = sahteR2();
+  const s = await W.derle({ ...ORTAK, vs: 1, kaynak: W.yerelKaynak(zipKur(f)), r2, originGetir: originFetch(f) });
+  assert.equal(s.kimlik.neden, 'origin ağacıyla eşit');
+  assert.ok(s.a2.ornek.includes('thumbs/1.jpg'));
+  const surum = JSON.parse(r2.nesneler.get('webz/yds/9001/9001-1/_surum.json').veri);
+  assert.equal('kucukResimUretildi' in surum, false);
+});
+
+test('ilkSayfaYolu ve a2Ornekleri thumbsYok', () => {
+  assert.equal(W.ilkSayfaYolu(['pages/10.jpg', 'pages/2.png', 'pages/x.png', 'thumbs/1.jpg']), 'pages/2.png');
+  assert.equal(W.ilkSayfaYolu(['data/a']), null);
+  const y = ['thumbs/1.jpg', 'thumbs/2.jpg', 'data/BookContent.xml', 'pages/1.png', 'a.js', 'b.js', 'c.js', 'd.js', 'e.js'];
+  assert.ok(!W.a2Ornekleri(y, { thumbsYok: true }).some((x) => x.startsWith('thumbs/')));
+  assert.ok(W.a2Ornekleri(y).includes('thumbs/1.jpg'));
+});
