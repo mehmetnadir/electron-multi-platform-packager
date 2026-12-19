@@ -602,3 +602,34 @@ test('Sentetik set id: GetKitapGuncellemeBilgi ile İmpark set sorgusu atlanır'
   assert.ok(!getSorgulari.some((u) => u.includes('id=9000001')));
   assert.ok(getSorgulari.some((u) => u.includes('id=25776')));
 });
+
+// ─── İmpark nezaketi (18.12 şartları, 26.12'ye kadar) ─────────────────────────────────────
+
+test('İmpark: istek kendi kimliğini taşır, aynı anda en çok 2 istek gider', async () => {
+  assert.match(B.UA, /YDSAkilliTahta\/1\.0 \(sozlesme-bekcisi\)/);
+  assert.equal(B.IMPARK_ES, 2);
+  const ids = ['25776', '25786', '25790', '25791', '25792', '25793'];
+  const f = fikstur({
+    listeler: [{ book_id: '45550', liste_hex: hex(ids.map((i) => `${i} | Kitap ${i} | `).join('\n')) }],
+    impark: Object.fromEntries(ids.map((i) => [i, 1])),
+  });
+  const { cfg, dosyalar } = hazirla();
+  const d = sahteBag(f, dosyalar);
+  const asil = d.getir.bind(d);
+  let anlik = 0;
+  let tepe = 0;
+  d.getir = async (url) => {
+    const impark = /GetKitapGuncellemeBilgi|GetPackageBooks/.test(url);
+    if (impark) { anlik += 1; tepe = Math.max(tepe, anlik); }
+    try {
+      await new Promise((r) => setTimeout(r, 5));
+      return await asil(url);
+    } finally {
+      if (impark) anlik -= 1;
+    }
+  };
+  await B.kos(B.argAyristir(['--setler', '45550']), cfg, d);
+  const sayi = d.kayit.getir.filter((u) => u.includes('GetKitapGuncellemeBilgi')).length;
+  assert.ok(sayi >= 3, `İmpark kitap sorgusu ${sayi}; eşzamanlılık ölçülemez`);
+  assert.ok(tepe <= 2, `aynı anda ${tepe} İmpark isteği`);
+});

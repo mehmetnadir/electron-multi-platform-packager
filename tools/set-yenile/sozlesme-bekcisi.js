@@ -79,7 +79,9 @@ const SAAT_DILIMI = '+03:00';
 const KITAP_TURLERI = new Set(['', 'book', 'flipbook', 'kitap']);
 const ID_RE = /^[1-9]\d{0,9}$/;
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
-  + '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+  + '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 YDSAkilliTahta/1.0 (sozlesme-bekcisi)';
+// İmpark şartı (18.12, 26.12'ye kadar): kaynağa aynı anda en çok 2 istek.
+const IMPARK_ES = 2;
 
 /** Doğrulanan şema: aracın okuduğu her tablo/sütun. Koşu başında information_schema ile denetlenir. */
 const SEMA = Object.freeze({
@@ -667,7 +669,7 @@ async function olc(o, cfg, d, istisnaListe) {
     }
   }
   const sablon = `${cfg.panelTaban}/TestlerMobil/GetKitapGuncellemeBilgi?id={bookId}&setMi={isSet}&versiyon={version}`;
-  await havuz([...sorulacak], 6, async (id) => {
+  await havuz([...sorulacak], IMPARK_ES, async (id) => {
     if (sentetikIdMi(id)) {
       surumler.set(String(id), { vs: null, not: 'sentetik set — İmpark set sorgusu yok' });
       return;
@@ -697,7 +699,7 @@ async function olc(o, cfg, d, istisnaListe) {
 
   // İSTEK: panel set listesi (GetPackageBooks).
   const panel = new Map();
-  await havuz(olcSetler, 6, async (s) => {
+  await havuz(olcSetler, IMPARK_ES, async (s) => {
     const c = await d.getir(`${cfg.panelTaban}/MobilService/GetPackageBooks?id=${s}`);
     if (c.status !== 200) { panel.set(s, { durum: 'OLCULEMEDI', sebep: `HTTP ${c.status || c.hata}` }); return; }
     let j;
@@ -1010,7 +1012,7 @@ module.exports = {
   ayarlar, argAyristir, istisnaDogrula, setIstisnalari, gEklemeYokMu, yerelMs, kisaZaman, yerelGun,
   r2Ayristir, listeOgeleri, buildKitaplari, paketSurumu, kitapKiyasla, hucreKarari, r2Karari, gKarari,
   listeKarari, defterOku, eylemPlani, bildirimPlani, bildirimGruplari, OZET_ESIK, sql, yedekKomutu, ayarOku, havuz, olc, eylemUygula, raporMd, kos,
-  kilitAl, kilitBirak, varsayilanBag, ana,
+  kilitAl, kilitBirak, varsayilanBag, ana, UA, IMPARK_ES,
 };
 
 if (require.main === module) {
