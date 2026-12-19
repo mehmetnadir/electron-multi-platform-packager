@@ -112,6 +112,17 @@ test('a1Kapisi: BookContent, sayfa = küçük resim, alt ağaç düşüşü', ()
   assert.match(d.nedenler.join(), /alt ağaç düşüşü: audio 1 → 0/);
 });
 
+test('a1Kapisi: numarasız artık dosya sayılmaz (GUID jpg, Thumbs.db, eski .swf sayfa)', () => {
+  const tam = ['data/BookContent.xml', 'pages/1.jpg', 'pages/2.jpg', 'thumbs/1.jpg', 'thumbs/2.jpg'];
+  const artikli = [...tam, 'thumbs/0a789349-8022-49bb-a931-e6b195bc655b.jpg', 'thumbs/Thumbs.db',
+    'pages/1.swf', 'pages/2.swf'];
+  const k = W.a1Kapisi({ yollar: artikli });
+  assert.deepEqual(k.sayfa, { pages: 2, thumbs: 2 });
+  assert.equal(k.gecti, true);
+  assert.match(W.a1Kapisi({ yollar: [...artikli.filter((y) => y !== 'thumbs/2.jpg')] }).nedenler.join(),
+    /sayfa 2 ≠ küçük resim 1/);
+});
+
 test('kimlikKarari: önceki sürüm ya da origin; ikisi de tutmazsa red', () => {
   const z = md5('kapak');
   assert.equal(W.kimlikKarari({ zipMd5: z, oncekiMd5_12: z.slice(0, 12) }).gecti, true);

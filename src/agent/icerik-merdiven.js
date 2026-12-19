@@ -74,7 +74,7 @@ const VARSAYILAN_ZAMAN_ASIMI_MS = 15000;
 const OKUMA_TAVANI = 64 * 1024 * 1024; // tek girdi belleğe okunurken üst sınır
 const SIKISIK_UZANTILAR = '.png:.jpg:.jpeg:.webp:.mp3:.mp4:.m4a:.zip';
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
-  + '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+  + '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 YDSAkilliTahta/1.0 (webz-derle)';
 
 function merdivenAcik(env = process.env) {
   return String(env.EMPP_ARSIV_MERDIVEN || '') === '1';

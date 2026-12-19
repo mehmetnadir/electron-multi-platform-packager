@@ -37,7 +37,7 @@ const DISLANAN_ADLAR = new Set(['imKeys.dll', 'storage.im']);
 const META = Object.freeze({ dosyalar: '_dosyalar.json', zip: '_zip.json', surum: '_surum.json' });
 const BUYUK_TAVAN = 1024 * 1024 * 1024; // tek girdi belleğe en çok 1 GB (tek parça PUT sınırı 5 GB)
 const TARAYICI_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
-  + '(KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36';
+  + '(KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 YDSAkilliTahta/1.0 (webz-derle)';
 
 // Worker `mime-types.ts` ile aynı tablo (Worker sunarken uzantıdan yeniden düzeltir).
 const MIME = {
@@ -107,9 +107,14 @@ function kokSayilari(yollar) {
   return s;
 }
 
-/** pages/ ve thumbs/ altındaki DOĞRUDAN dosya sayısı. SAF. */
+/**
+ * pages/ ve thumbs/ altındaki numaralı görsel sayısı (`1.jpg … N.jpg`). SAF.
+ * Oynatıcı yalnız numaralı adı ister. Artık dosya sayılmaz: GUID adlı jpg, Windows `Thumbs.db`,
+ * eski Flash sayfası `N.swf` (19.12: 16031, 25815, 1545, 3112, 16030, 25814 tam kitapken A1'de düştü).
+ */
+const NUMARALI_GORSEL = /^\d+\.(?:jpe?g|png|webp)$/i;
 function sayfaSayilari(yollar) {
-  const say = (k) => yollar.filter((y) => y.startsWith(`${k}/`) && !y.slice(k.length + 1).includes('/')).length;
+  const say = (k) => yollar.filter((y) => y.startsWith(`${k}/`) && NUMARALI_GORSEL.test(y.slice(k.length + 1))).length;
   return { pages: say('pages'), thumbs: say('thumbs') };
 }
 
